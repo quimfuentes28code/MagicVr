@@ -1,9 +1,11 @@
 @import '@fontsource/cinzel/600.css';
 @import '@fontsource/cinzel/700.css';
 @import '@fontsource/cinzel-decorative/700.css';
-@import '@fontsource/eb-garamond/400.css';
-@import '@fontsource/eb-garamond/500.css';
-@import '@fontsource/eb-garamond/400-italic.css';
+@import '@fontsource/alegreya/latin-400.css';
+@import '@fontsource/alegreya/latin-500.css';
+@import '@fontsource/alegreya/latin-700.css';
+@import '@fontsource/alegreya/latin-400-italic.css';
+@import '@fontsource/marcellus-sc/latin-400.css';
 
 :root {
   /* reverso de las cartas de Magic (imagen de Scryfall; si no carga, se ve el dibujo de respaldo) */
@@ -26,7 +28,8 @@
   --sapphire: #2a5fb8;
   --emerald: #2e9a5b;
   --amethyst: #7b3fc4;
-  --serif: 'EB Garamond', Georgia, serif;
+  --serif: 'Alegreya', 'Palatino Linotype', Georgia, serif;
+  --ui: 'Marcellus SC', 'Cinzel', Georgia, serif;
   --title: 'Cinzel', 'Trajan Pro', Georgia, serif;
   --deco: 'Cinzel Decorative', 'Cinzel', serif;
   --frame: inset 0 0 0 1px var(--gold-lo), inset 0 0 0 3px #0c0805, inset 0 0 0 4px var(--gold), inset 0 0 18px rgba(0, 0, 0, 0.8);
@@ -1269,3 +1272,132 @@ h1, h2, h3, h4 { font-family: var(--title); font-weight: 700; letter-spacing: 0.
 .rv-frame { position: absolute; inset: 0; border: 2px solid rgba(247, 220, 143, .85); border-radius: 6%; box-shadow: 0 0 12px rgba(247, 220, 143, .55), inset 0 0 12px rgba(247, 220, 143, .35); }
 .rv-zones { border: 1.5px dashed rgba(247, 220, 143, .6); border-radius: 6px; }
 .rv-zones span { position: absolute; left: 50%; bottom: 100%; translate: -50% -2px; white-space: nowrap; font-family: var(--title); font-size: 9px; letter-spacing: .06em; color: var(--gold-hi); text-shadow: 0 1px 3px #000; }
+
+
+/* =====================================================================
+   ACABADO DE LA INTERFAZ
+   Botones de fantasía: marco dorado biselado, relleno granate (principal) o
+   madera oscura (secundario), texto dorado en relieve y remaches en los
+   extremos. Mismo lenguaje en botones de panel, selectores, botones redondos,
+   casillas, deslizadores y campos de texto.
+   ===================================================================== */
+:root {
+  --gold-frame: linear-gradient(180deg, #fff3c2 0%, #e6bd5c 22%, #a8781f 48%, #6e4a12 62%, #c9993a 82%, #f3d27a 100%);
+  --gold-frame-soft: linear-gradient(180deg, #e9cf86, #a8781f 50%, #d8b25a);
+  --btn-text: #ffd96b;
+  --btn-text-hi: #fff3c8;
+  --crimson-fill: linear-gradient(180deg, #a3271c 0%, #74140e 42%, #4a0b07 78%, #2e0604 100%);
+  --wood-fill: linear-gradient(180deg, #5a4128 0%, #3a2918 45%, #23170c 80%, #160e07 100%);
+  --stud: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23fff2bd'/%3E%3Cstop offset='.5' stop-color='%23d4a440'/%3E%3Cstop offset='1' stop-color='%236e4a12'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M5 0L10 5L5 10L0 5Z' fill='url(%23g)' stroke='%23140a03' stroke-width='.8'/%3E%3C/svg%3E");
+}
+body { font-size: 17px; line-height: 1.32; font-feature-settings: 'kern', 'liga', 'lnum'; -webkit-font-smoothing: antialiased; }
+.muted { font-style: italic; }
+
+/* ---------- botón principal (.gem) */
+.gem {
+  border: 2px solid transparent; border-radius: 7px; padding: 10px 26px; min-height: 46px;
+  font-family: var(--ui); font-weight: 400; font-size: 17px; letter-spacing: 0.06em; text-transform: none;
+  color: var(--btn-text); text-shadow: 0 1px 0 #000, 0 -1px 0 rgba(0, 0, 0, .4), 0 0 8px rgba(255, 170, 50, .25);
+  background: var(--crimson-fill) padding-box, var(--gold-frame) border-box;
+  box-shadow: 0 0 0 1px #120802, inset 0 1px 0 rgba(255, 220, 150, .35), inset 0 0 0 1px rgba(0, 0, 0, .55), inset 0 -8px 14px rgba(0, 0, 0, .45), 0 4px 12px rgba(0, 0, 0, .65);
+  transition: transform .08s, filter .15s, color .15s, box-shadow .15s;
+}
+.gem::after { left: 6px; right: 6px; top: 2px; height: 42%; border-radius: 4px 4px 40% 40%; background: linear-gradient(180deg, rgba(255, 235, 190, .22), rgba(255, 235, 190, 0)); }
+.gem::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: var(--stud) left 5px center / 8px 8px no-repeat, var(--stud) right 5px center / 8px 8px no-repeat; }
+.gem.small::before, .gem.wide.small::before { background-size: 6px 6px; background-position: left 3px center, right 3px center; }
+@media (hover: hover) { .gem:hover { filter: brightness(1.14); color: var(--btn-text-hi); } }
+.gem:active { transform: translateY(1px); filter: brightness(.92); box-shadow: 0 0 0 1px #120802, inset 0 2px 8px rgba(0, 0, 0, .7), 0 2px 6px rgba(0, 0, 0, .6); }
+.gem:focus-visible { outline: none; box-shadow: 0 0 0 1px #120802, 0 0 0 3px rgba(255, 217, 107, .55), 0 4px 12px rgba(0, 0, 0, .65); }
+.gem:disabled { filter: grayscale(.85) brightness(.6); cursor: default; }
+.gem.bronze { color: var(--btn-text); background: var(--wood-fill) padding-box, var(--gold-frame-soft) border-box; }
+.gem.ruby { background: linear-gradient(180deg, #c2352a, #86160f 50%, #4d0a06) padding-box, var(--gold-frame) border-box; }
+.gem.emerald { background: linear-gradient(180deg, #2f9a5c, #1a6639 50%, #0c3a20) padding-box, var(--gold-frame) border-box; }
+.gem.small { min-height: 36px; padding: 5px 16px; font-size: 14px; }
+.gem .ico { color: var(--btn-text); filter: drop-shadow(0 1px 0 #000); }
+
+/* ---------- botones de los paneles de pergamino (.act) */
+.act {
+  border: 1.5px solid transparent; border-radius: 6px; padding: 9px 14px;
+  font-family: var(--ui); font-weight: 400; font-size: 15px; letter-spacing: .04em;
+  color: var(--btn-text); text-shadow: 0 1px 0 #000;
+  background: var(--wood-fill) padding-box, var(--gold-frame-soft) border-box;
+  box-shadow: 0 0 0 1px rgba(40, 20, 5, .8), inset 0 1px 0 rgba(255, 220, 150, .25), inset 0 -6px 10px rgba(0, 0, 0, .4), 0 2px 5px rgba(60, 30, 0, .4);
+  transition: transform .08s, filter .15s;
+}
+@media (hover: hover) { .act:hover { filter: brightness(1.15); } }
+.act:active { transform: translateY(1px); filter: brightness(.9); }
+.act.primary { color: var(--btn-text); background: var(--crimson-fill) padding-box, var(--gold-frame) border-box; box-shadow: 0 0 0 1px #1a0a03, inset 0 1px 0 rgba(255, 220, 150, .3), inset 0 -6px 10px rgba(0, 0, 0, .45), 0 2px 6px rgba(60, 30, 0, .45); }
+.act.danger { color: #ffb3a1; background: linear-gradient(180deg, #5a1712, #300a07) padding-box, var(--gold-frame-soft) border-box; }
+.act.small { font-size: 13px; padding: 4px 10px; }
+.act.ability { font-family: var(--serif); font-size: 15px; color: #f4e6c4; text-shadow: none; }
+.act.ability b { font-family: var(--ui); font-weight: 400; color: var(--btn-text); }
+.act:disabled { filter: grayscale(.8) brightness(.65); }
+
+/* ---------- selectores (.sigil-opt) */
+.sigil-opt {
+  border: 1.5px solid transparent; border-radius: 6px; font-family: var(--ui); font-size: 15px; letter-spacing: .03em; color: #e9d9b0;
+  background: linear-gradient(180deg, #170e07, #2a1b0e) padding-box, linear-gradient(180deg, #8a6a30, #4a3414) border-box;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, .55);
+  transition: color .15s, box-shadow .15s, background .15s;
+}
+.sigil-opt.on {
+  color: var(--btn-text-hi); text-shadow: 0 0 8px rgba(255, 200, 90, .55);
+  background: linear-gradient(180deg, #6e1e12, #3c0e08) padding-box, var(--gold-frame) border-box;
+  box-shadow: 0 0 12px rgba(255, 200, 90, .35), inset 0 1px 0 rgba(255, 220, 150, .3);
+}
+.parchment .sigil-opt:not(.on) { color: #f0e2bd; }
+
+/* ---------- botones redondos (.rune-btn) */
+.rune-btn {
+  border: 2px solid transparent; color: var(--btn-text);
+  background: radial-gradient(circle at 38% 30%, #5a3d22, #24160a 62%, #120a04) padding-box, var(--gold-frame) border-box;
+  box-shadow: 0 0 0 1px #0c0602, inset 0 1px 0 rgba(255, 220, 150, .3), inset 0 -4px 8px rgba(0, 0, 0, .55), 0 3px 10px rgba(0, 0, 0, .7);
+  text-shadow: 0 1px 0 #000;
+}
+@media (hover: hover) { .rune-btn:hover { filter: brightness(1.2); } }
+.pane-btn { border: 2px solid transparent; background: radial-gradient(circle at 38% 30%, #5a3d22, #1a0f06 70%) padding-box, var(--gold-frame) border-box; }
+
+/* ---------- textos de interfaz */
+.field-label { font-family: var(--ui); font-size: 13px; letter-spacing: .14em; text-transform: none; color: var(--gold); }
+.parchment .field-label { color: #7a4f12; }
+.slider { font-family: var(--ui); font-size: 14px; letter-spacing: .05em; }
+.link-btn { font-family: var(--ui); }
+.sub-head h2 { font-size: 22px; }
+.toast { font-size: 16px; }
+
+/* ---------- campos de texto */
+.field-input { border: 1.5px solid transparent; border-radius: 6px; font-family: var(--serif);
+  background: linear-gradient(180deg, #0d0805, #1a110a) padding-box, linear-gradient(180deg, #a8781f, #4a3414) border-box;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, .6); }
+.field-input:focus { outline: none; background: linear-gradient(180deg, #0d0805, #1a110a) padding-box, var(--gold-frame) border-box; box-shadow: inset 0 2px 8px rgba(0, 0, 0, .6), 0 0 10px rgba(255, 200, 90, .3); }
+.parchment .field-input { background: linear-gradient(180deg, #fbf3df, #f1e3c0) padding-box, linear-gradient(180deg, #a8781f, #6e4a12) border-box; }
+
+/* ---------- casillas (checkbox) */
+.toggle input[type="checkbox"] {
+  -webkit-appearance: none; appearance: none; flex: none; width: 22px; height: 22px; margin: 0; border-radius: 4px; cursor: pointer; position: relative;
+  border: 1.5px solid transparent;
+  background: linear-gradient(180deg, #1a1008, #3a2716) padding-box, var(--gold-frame) border-box;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, .7), 0 1px 2px rgba(0, 0, 0, .4);
+}
+.toggle input[type="checkbox"]:checked::after {
+  content: ''; position: absolute; left: 6px; top: 1px; width: 6px; height: 12px; border: solid var(--btn-text); border-width: 0 3px 3px 0; transform: rotate(45deg);
+  filter: drop-shadow(0 0 3px rgba(255, 200, 90, .8));
+}
+.toggle { font-family: var(--serif); font-size: 16px; cursor: pointer; }
+
+/* ---------- deslizadores */
+input[type="range"] { -webkit-appearance: none; appearance: none; height: 22px; background: transparent; width: 100%; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(180deg, #120a04, #3a2716); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .8), 0 0 0 1px #8a6a30; }
+input[type="range"]::-moz-range-track { height: 8px; border-radius: 4px; background: linear-gradient(180deg, #120a04, #3a2716); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .8), 0 0 0 1px #8a6a30; }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 20px; height: 20px; margin-top: -6px; border-radius: 50%; border: 2px solid #1a0c04;
+  background: radial-gradient(circle at 38% 32%, #fff3c2, #d9a93f 45%, #6e4a12); box-shadow: 0 2px 5px rgba(0, 0, 0, .6), 0 0 6px rgba(255, 200, 90, .4); }
+input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #1a0c04;
+  background: radial-gradient(circle at 38% 32%, #fff3c2, #d9a93f 45%, #6e4a12); box-shadow: 0 2px 5px rgba(0, 0, 0, .6); }
+/* menú principal con el acabado nuevo */
+.menu3 .menu-btns .gem.small { padding: 6px 20px; font-size: 13px; }
+.menu3 .np-row .field-input { font-family: var(--serif); font-size: clamp(14px, 2.9vh, 19px); }
+.menu3 .plate label { font-family: var(--ui); letter-spacing: .2em; }
+@media (max-height: 500px) and (min-aspect-ratio: 3/2) {
+  .menu3 .menu-btns .gem.small { padding: 4px 16px; font-size: 11px; letter-spacing: .04em; min-height: 30px; }
+  .menu3 .np-row .field-input { font-size: 13px; }
+}

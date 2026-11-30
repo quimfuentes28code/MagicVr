@@ -5,7 +5,9 @@
 
 import { magicColor } from './magic.js';
 
-const reduce = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+import { lowFx } from '../settings.js';
+// efectos sencillos: calidad baja, animaciones reducidas o el sistema lo pide
+const reduce = () => lowFx();
 
 /** Imagen de la ilustración sola (recorte de Scryfall) a partir de la imagen de la carta. */
 export function artOf(card) {

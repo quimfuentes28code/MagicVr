@@ -1,3 +1,4 @@
+import { lowFx, pref } from '../settings.js';
 // Pequeñas utilidades de DOM (sin frameworks).
 
 export function h(tag, props = {}, ...kids) {
@@ -78,7 +79,8 @@ export function manaCost(cost) {
 
 /** Explosión de partículas en la posición de un elemento. */
 export function burst(el, color = 'C', count = 18) {
-  if (!el || !el.isConnected) return;
+  if (!el || !el.isConnected || lowFx()) return;
+  if (pref('effects') === 'medium') count = Math.ceil(count / 2);
   const r = el.getBoundingClientRect();
   const layer = document.querySelector('.fx-layer') || document.body;
   const cx = r.left + r.width / 2;

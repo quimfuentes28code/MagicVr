@@ -5,6 +5,8 @@
 // bordón grave, arpa/laúd en arpegios, flauta que improvisa en modo dórico,
 // tambor suave y mucha reverberación de "gran salón". Cada vuelta es distinta.
 
+import { musicGain, onPrefs } from '../settings.js';
+
 let ctx = null;
 let master = null;
 let reverb = null;
@@ -21,6 +23,8 @@ const TRACKS = { menu: 'music/menu.mp3', game: 'music/game.mp3' };
 let track = 'menu';
 let audio = null; // <audio> de la pista con canción
 const FILE_VOL = 0.55;
+// volumen real: el de la música por el volumen general (0 si está todo silenciado)
+const eff = () => volume * musicGain();
 
 export const musicOn = () => enabled;
 
@@ -60,9 +64,15 @@ export function setMusic(v) {
 export function setMusicVolume(v) {
   volume = v;
   try { localStorage.setItem('mtgvr-music-vol', String(v)); } catch { /* */ }
-  if (master) master.gain.setTargetAtTime(0.22 * v, ctx.currentTime, 0.3);
-  if (audio && !audio.paused) audio.volume = FILE_VOL * v;
+  refreshMusicVolume();
 }
+
+/** Aplica el volumen actual (tras cambiar la música, el volumen general o silenciar). */
+export function refreshMusicVolume() {
+  if (master) master.gain.setTargetAtTime(0.22 * eff(), ctx.currentTime, 0.3);
+  if (audio && !audio.paused) { clearInterval(audio._fade); audio.volume = Math.min(1, FILE_VOL * eff()); }
+}
+onPrefs((k) => { if (k === 'master' || k === 'muted' || k === '*') refreshMusicVolume(); });
 
 const BPM = 76;
 const BEAT = 60 / BPM;
@@ -264,7 +274,7 @@ export function startMusic() {
     if (audio.src !== url) audio.src = url;
     if (!audio.paused) return;
     audio.volume = 0;
-    audio.play().then(() => fadeAudio(FILE_VOL * volume, 1500)).catch(() => {});
+    audio.play().then(() => fadeAudio(FILE_VOL * eff(), 1500)).catch(() => {});
     return;
   }
   if (!ctx && !setup()) return;
@@ -272,7 +282,7 @@ export function startMusic() {
   if (timer) return;
   nextBar = ctx.currentTime + 0.1;
   master.gain.cancelScheduledValues(ctx.currentTime);
-  master.gain.setTargetAtTime(0.22 * volume, ctx.currentTime, 1.2);
+  master.gain.setTargetAtTime(0.22 * eff(), ctx.currentTime, 1.2);
   timer = setInterval(loop, 250);
   loop();
 }
@@ -289,14 +299,14 @@ export function stopMusic() {
 /** Baja la música un momento (p. ej. durante una explosión). */
 export function duckMusic(ms = 700) {
   if (audio && !audio.paused) {
-    audio.volume = FILE_VOL * volume * 0.35;
-    setTimeout(() => { if (audio && !audio.paused) fadeAudio(FILE_VOL * volume, 600); }, ms);
+    audio.volume = FILE_VOL * eff() * 0.35;
+    setTimeout(() => { if (audio && !audio.paused) fadeAudio(FILE_VOL * eff(), 600); }, ms);
   }
   if (!ctx || !timer) return;
   const now = ctx.currentTime;
   master.gain.cancelScheduledValues(now);
-  master.gain.setTargetAtTime(0.08 * volume, now, 0.05);
-  master.gain.setTargetAtTime(0.22 * volume, now + ms / 1000, 0.5);
+  master.gain.setTargetAtTime(0.08 * eff(), now, 0.05);
+  master.gain.setTargetAtTime(0.22 * eff(), now + ms / 1000, 0.5);
 }
 
 // Si la app pasa a segundo plano, silencio.

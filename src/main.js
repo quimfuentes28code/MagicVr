@@ -24,6 +24,9 @@ import { openAccount, syncLibrary } from './ui/account.js';
 import { RANKED_ENABLED } from './config.js';
 import { voiceRoom } from './voice.js';
 import { createMedia } from './media.js';
+import { applyPrefsToDocument, onPrefs, pref } from './settings.js';
+import { openSettings } from './ui/settings.js';
+import { resetTableSettings } from './ui/table.js';
 
 const app = document.getElementById('app');
 // Dorso oficial de las cartas (incluido en la app): ruta absoluta para que funcione desde cualquier hoja de estilos.
@@ -254,7 +257,7 @@ function menu() {
       h('div', { class: 'menu-btns' },
         accountBtn,
         h('button', { class: 'gem small bronze', onClick: calibrateFromMenu }, icon('eye'), 'Ajustar mesa'),
-        h('button', { class: 'gem small bronze', onClick: (e) => { setMusic(!musicOn()); e.currentTarget.textContent = musicOn() ? '♫ Música: sí' : '♫ Música: no'; } }, musicOn() ? '♫ Música: sí' : '♫ Música: no'),
+        h('button', { class: 'gem small bronze', onClick: openMenuSettings }, icon('gear'), 'Ajustes'),
       ),
       dbLine(),
     ),
@@ -404,6 +407,7 @@ async function rankedJoin(code) {
         onMessage(msg) {
           if (msg.type === 'voice') vr.setHostReady(msg.ready);
           else if (msg.type === 'media') media?.setMap(msg.map);
+          else if (msg.type === 'clock' && session) { session.clock = msg.clock ? { ...msg.clock, deadline: Date.now() + msg.clock.left } : null; session.emit(); }
           else if (msg.type === 'rankedError') status.textContent = msg.message;
           else if (msg.type === 'full') status.textContent = 'Esa sala ya está llena.';
           else if (msg.type === 'start') {
@@ -497,6 +501,7 @@ function startTutorialGame() {
   const state = createGame({ mode: '1v1', first: 0, players: [{ id: 'me', name: myName() }, { ...botPlayer(0, 'W', '1v1', 'easy'), name: 'Golem de entrenamiento' }] });
   const session = new Session({ role: 'local', state, me: 'me' });
   session.botDelay = 1100;
+  session.fixedBotDelay = true; // el tutorial va a su ritmo
   // Si es la primera vez, el tutorial empieza después de ajustar la mesa.
   const first = needsCalibration();
   const table = mountTable(app, session, { onExit: menu, intro: false, onCalibrated: () => first && startTutorial(table) });
@@ -532,6 +537,7 @@ async function hostLobby(mode) {
       net ? h('div', { class: 'room-code' }, net.code) : h('div', { class: 'loading' }, 'Abriendo el portal…'),
       net ? h('button', { class: 'gem small bronze', onClick: () => share(net.code) }, 'Compartir código') : null,
       vbtn,
+      pref('turnTimer') ? h('p', { class: 'muted small' }, `⏳ Reloj de turno: ${pref('turnTimer') / 60} min por turno (cámbialo en Ajustes → Partida).`) : null,
       h('div', { class: 'field-label' }, `Planeswalkers (${seats.length}/${max})`),
       h('ul', { class: 'seats' }, seats.map((p, i) => h('li', {},
         icon(p.kind === 'bot' ? 'golem' : 'person'), p.name + (p.kind === 'host' ? ' (tú)' : ''),
@@ -635,6 +641,7 @@ function joinScreen() {
         onMessage(msg) {
           if (msg.type === 'voice') room.setHostReady(msg.ready);
           else if (msg.type === 'media') media?.setMap(msg.map);
+          else if (msg.type === 'clock' && session) { session.clock = msg.clock ? { ...msg.clock, deadline: Date.now() + msg.clock.left } : null; session.emit(); }
           else if (msg.type === 'lobby') { room.setHostReady(msg.voice); status.textContent = `Dentro. Jugadores: ${msg.seats.map((s) => s.name).join(', ')}. Esperando al anfitrión…`; }
           else if (msg.type === 'full') status.textContent = 'El portal está lleno o la partida ya empezó.';
           else if (msg.type === 'start') {
@@ -677,6 +684,18 @@ function closeVoiceOnWin(session, vr) {
   if (!vr) return;
   if (session.state.winner) { vr.close(); return; }
   const off = session.subscribe((s) => { if (s.winner) { off(); vr.close(); } });
+}
+
+/** Ajustes desde el menú principal (sin partida en marcha). */
+function openMenuSettings() {
+  openSettings({
+    tab: 'sound',
+    tableTab: (close) => [
+      h('p', { class: 'set-note' }, 'Coloca las zonas de tu mesa y el círculo de invocación con la cámara, para pantalla completa y para multijugador.'),
+      h('button', { class: 'act primary', onClick: () => { close(); calibrateFromMenu(); } }, '📷 Ajustar mesa'),
+    ],
+    onResetTable: () => { resetTableSettings(); toast('Mesa restablecida: ajústala en «Ajustar mesa».', 'info'); },
+  });
 }
 
 function share(code) {
@@ -733,6 +752,8 @@ splash();
 // Cuentas: recuperar la sesión y guardar la biblioteca en el perfil al cambiarla.
 if (accountsEnabled()) {
   initAccount().then((u) => { if (u) syncLibrary({ quiet: true }); });
+  applyPrefsToDocument();
+  onPrefs(() => applyPrefsToDocument());
   let t = null;
   onLibrarySave((lib) => {
     if (!currentUser()) return;

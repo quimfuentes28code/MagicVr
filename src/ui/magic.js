@@ -1,3 +1,4 @@
+import { lowFx } from '../settings.js';
 // Hechizos visibles: cada color de Magic lanza su propia magia hacia el objetivo.
 //   Negro → rayo morado   Rojo → bola de fuego   Azul → torrente de agua
 //   Blanco → haz de luz   Verde → enredadera de hojas   Incoloro → esquirlas arcanas
@@ -30,6 +31,7 @@ function el(cls, style = {}) {
  */
 export function castMagic(layer, colors, fromEl, toEl, onImpact) {
   if (!toEl || !toEl.isConnected) return 0;
+  if (lowFx()) { onImpact && setTimeout(onImpact, 0); return 0; } // efectos sencillos: sin viaje de magia
   const to = center(toEl);
   const from = fromEl && fromEl.isConnected ? center(fromEl) : { x: to.x, y: window.innerHeight + 40 };
   const main = colors[0] || 'C';

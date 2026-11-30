@@ -1,3 +1,4 @@
+import { pref } from './settings.js';
 // Comportamiento de "app nativa": pantalla completa, horizontal, pantalla encendida.
 
 export async function goNative() {
@@ -22,6 +23,7 @@ document.addEventListener('visibilitychange', () => {
 
 /** Vibración corta (feedback háptico) si el móvil la tiene. */
 export function buzz(ms = 25) {
+  if (!pref('vibration')) return;
   try { navigator.vibrate?.(ms); } catch { /* */ }
 }
 

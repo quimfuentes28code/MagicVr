@@ -3,7 +3,9 @@
 
 import { magicColor } from './magic.js';
 
-const reduce = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+import { lowFx } from '../settings.js';
+// efectos sencillos: calidad baja, animaciones reducidas o el sistema lo pide
+const reduce = () => lowFx();
 
 /** Al declarar el ataque: la carta se alza con un aura de su color. */
 export function warCry(permEl, color) {

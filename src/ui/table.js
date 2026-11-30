@@ -18,6 +18,8 @@ import { rectToQuad, applyH, invertH, cssMatrix } from '../homography.js';
 import { locateAcross } from '../cardfit.js';
 import { hologram } from './hologram.js';
 import { mountSplit, fitRect as fitBox, SPLIT_LAYOUT, PREVIEW_MEDIA } from './split.js';
+import { openSettings } from './settings.js';
+import { pref, setPref, onPrefs, botDelayFor } from '../settings.js';
 import { tokenImage } from './tokens.js';
 import { apply as applyAction } from '../engine/game.js';
 import { normalize as normalizeCard } from '../engine/cards.js';
@@ -46,6 +48,10 @@ function loadSettings() {
 /** ¿Falta ajustar la mesa? (la primera vez que se juega en este dispositivo) */
 export function needsCalibration() {
   return !loadSettings().layout;
+}
+/** Borra la colocación de la mesa (zonas, círculo, perspectiva y pantalla partida). */
+export function resetTableSettings() {
+  try { localStorage.removeItem(SETTINGS_KEY); localStorage.removeItem('mtgvr-split'); } catch { /* */ }
 }
 function saveSettings(s) {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch { /* */ }
@@ -1138,6 +1144,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       h('div', { class: 'actions' }, EMOTES.map((t) => h('button', { class: 'act', onClick: () => { close(); session.dispatch({ t: 'emote', text: t }); } }, t)))));
   }
   function showEmote(e) {
+    if (pref('muteEmotes') && e.by !== me()) return;
     const anchor = e.by === me() ? hud.querySelector('.me-plate') : topbar.querySelector(`[data-player="${e.by}"]`);
     if (!anchor) return;
     const r = anchor.getBoundingClientRect();
@@ -1217,11 +1224,13 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
         }),
         h('span', { class: 'phase-name' }, STEP_INFO[s.step].name),
       ),
+      session.clock ? h('span', { class: 'turn-clock', title: `Reloj de turno: le queda tiempo a ${player(s, session.clock.pid)?.name || ''}` }, '⏳') : null,
       h('div', { class: 'top-actions' },
+        h('button', { class: 'rune-btn mute-btn' + (pref('muted') ? ' off' : ''), title: pref('muted') ? 'Sonido silenciado (toca para activarlo)' : 'Silenciar todo', onClick: () => { setPref('muted', !pref('muted')); render(S()); } }, pref('muted') ? '🔇' : '🔊'),
         split ? split.topButtons() : null,
         session.role !== 'local' ? h('button', { class: 'rune-btn', title: 'Mensajes rápidos', onClick: openEmotes }, '💬') : null,
         h('button', { class: 'rune-btn', title: 'Crónica', onClick: openLog }, icon('scroll')),
-        h('button', { class: 'rune-btn', title: 'Menú', onClick: openMenu }, icon('gear')),
+        h('button', { class: 'rune-btn', title: 'Menú', onClick: () => openMenu() }, icon('gear')),
       ),
     );
   }
@@ -1364,7 +1373,11 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
     let help = STEP_INFO[s.step].help;
     let primary = null;
     let secondary = null;
-    const next = (label, cls = '') => h('button', { class: 'gem ' + cls, 'data-action': 'next', onClick: () => { sfx('click'); session.dispatch({ t: 'next' }); } }, label);
+    // warn: () => texto del aviso (o null) antes de pasar
+    const next = (label, cls = '', warn = null) => h('button', { class: 'gem ' + cls, 'data-action': 'next', onClick: () => {
+      sfx('click');
+      confirmPass(warn && warn(), () => session.dispatch({ t: 'next' }));
+    } }, label);
     const lastCombat = s.lastCombat && s.lastCombat.turn === s.turn ? s.lastCombat.result.join(' ') : null;
 
     if (myP.eliminated) {
@@ -1379,7 +1392,8 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       } else if (s.step === 'attack') {
         const n = Object.keys(s.combat.attackers).length;
         help = n ? `Atacas con ${n}. Toca otra criatura para añadirla o quitarla.` : 'Toca las criaturas que brillan para atacar' + (opponents(s, me()).length > 1 ? ` a ${player(s, ui.viewOpp).name} (elige el rival arriba).` : '.');
-        primary = next(n ? `⚔ Atacar (${n})` : 'No atacar', n ? 'ruby pulse' : '');
+        const able = myP.battlefield.filter((p) => canAttack(s, p)).length;
+        primary = next(n ? `⚔ Atacar (${n})` : 'No atacar', n ? 'ruby pulse' : '', () => (!n && able ? `Tienes ${able} criatura${able > 1 ? 's' : ''} que ${able > 1 ? 'pueden' : 'puede'} atacar y no atacas.` : null));
         if (myP.battlefield.filter((p) => canAttack(s, p)).length > 1) secondary = h('button', { class: 'gem small bronze', onClick: () => session.dispatch({ t: 'attackAll', target: ui.viewOpp }) }, 'Todos al ataque');
       } else if (s.step === 'block') {
         if (pending.length) help = `${pending.map((id) => player(s, id).name).join(', ')} está decidiendo bloqueos…`;
@@ -1388,7 +1402,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
         primary = h('button', { class: 'gem', disabled: pending.length > 0 || readyPend.length > 0, onClick: () => session.dispatch({ t: 'next' }) }, 'Al daño');
       } else if (s.step === 'main2') {
         help = (lastCombat ? lastCombat + ' ' : '') + 'Fase principal 2. ' + manaHint(myP);
-        primary = next('Pasar turno');
+        primary = next('Pasar turno', '', () => { const m = manaAvailable(myP).total; return m ? `Te queda${m > 1 ? 'n' : ''} ${m} maná sin usar.` : null; });
       } else {
         primary = next('Seguir');
       }
@@ -1402,7 +1416,54 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       help = `Turno de ${act.name}: ${STEP_INFO[s.step].name}. Puedes lanzar instantáneos poniéndolos en el círculo.`;
       if (lastCombat) help = lastCombat;
     }
+    if (pref('expert') && !myP.eliminated) {
+      // modo experto: textos cortos
+      const m = manaAvailable(myP).total;
+      if (s.stack.length) help = stackTop(s).waiting[0] === me() ? 'Pila: te toca responder.' : 'Pila en curso.';
+      else if (myTurn) help = `${STEP_INFO[s.step].name} · ${m} maná` + (s.step === 'main2' && lastCombat ? ' · ' + lastCombat : '');
+      else if (s.step === 'block' && pending.includes(me())) help = '¡Te atacan! Elige bloqueos.';
+      else if (readyPend.includes(me())) help = 'Trucos de combate o al daño.';
+      else help = lastCombat || `Turno de ${act.name} · ${STEP_INFO[s.step].name}`;
+    }
     append(hud, [lifePlate, manaOrbs(myP), oracle(help), secondary, primary]);
+    maybeAutoPass(s, myP);
+  }
+
+  /** «¿Seguro?» antes de pasar con maná o criaturas sin usar (se puede desactivar). */
+  function confirmPass(msg, go) {
+    if (!msg || !pref('warnPass')) { go(); return; }
+    let close;
+    let dont = false;
+    close = sheet(h('div', {},
+      h('h3', {}, '¿Seguro que sigues?'),
+      h('p', {}, msg),
+      h('label', { class: 'toggle' }, h('input', { type: 'checkbox', onChange: (e) => { dont = e.target.checked; } }), 'No volver a avisar'),
+      h('div', { class: 'row-btns' },
+        h('button', { class: 'act', onClick: () => close() }, 'Cancelar'),
+        h('button', { class: 'act primary', onClick: () => { if (dont) setPref('warnPass', false); close(); go(); } }, 'Sí, seguir'))));
+  }
+
+  /** Pasar fases solas cuando no hay nada que hacer (ajuste «Pasar fases solas»). */
+  function maybeAutoPass(s, myP) {
+    if (!pref('autoPass') || s.winner || !myP || myP.eliminated || s.stack.length) return;
+    if (activePlayer(s).id !== me() || ui.holdVision || ui.targeting || ui.awaitingCommander || myP.pendingExile?.length) return;
+    if (screen.classList.contains('calibrating') || document.querySelector('.drawer-backdrop') || screen.querySelector('.intro')) return;
+    const noMana = manaAvailable(myP).total === 0;
+    const landLeft = myP.landsPlayed < landLimit(myP);
+    let go = false;
+    if (['upkeep', 'draw', 'damage', 'end'].includes(s.step)) go = noMana;
+    else if (s.step === 'attack') go = !Object.keys(s.combat.attackers).length && !myP.battlefield.some((p) => canAttack(s, p));
+    else if (s.step === 'block') go = noMana && !pendingDefenders(s).length && !combatReadyPending(s).length;
+    else if (s.step === 'main1' || s.step === 'main2') go = noMana && !landLeft;
+    if (!go) return;
+    const key = `${s.turn}:${s.step}:${s.eventSeq}`;
+    if (ui.autoKey === key) return;
+    ui.autoKey = key;
+    clearTimeout(ui.autoTimer);
+    ui.autoTimer = setTimeout(() => {
+      const t = S();
+      if (`${t.turn}:${t.step}:${t.eventSeq}` === key && activePlayer(t).id === me()) session.dispatch({ t: 'next' });
+    }, 1300);
   }
 
   function manaOrbs(p) {
@@ -1958,6 +2019,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
   }
 
   function illegalSheet(e) {
+    if (pref('expert')) { sfx('warn'); toast(e.text, 'warn', 5000); return; }
     if (ui.illegalOpen) return; // nunca más de un aviso a la vez
     ui.illegalOpen = true;
     let close;
@@ -1975,31 +2037,43 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
   }
 
   // ------------------------------------------------------------ menús
-  function openMenu() {
-    let close;
+  function openMenu(tab = 'game') {
     const st = ui.settings;
-    const slider = (label, key, min, max, step) => h('label', { class: 'slider' }, h('span', {}, label),
-      h('input', { type: 'range', min, max, step, value: st[key], onInput: (e) => { st[key] = +e.target.value; saveSettings(st); mat.style.setProperty('--tilt', st.tilt + 'deg'); mat.style.setProperty('--zoom', st.zoom); } }));
-    close = sheet(h('div', {},
-      h('h3', {}, 'Ajustes de la mesa'),
-      voice && voice.visible ? h('button', { class: 'act voice-act', onClick: () => { close(); voice.open(); } }, voice.label || '🎙️ Sala de voz en Discord') : null,
-      split ? h('button', { class: 'act primary', onClick: () => { close(); split.openPanel(); } }, '📷 Pantalla y cámaras') : null,
-      h('button', { class: 'act primary', onClick: () => { close(); calibrateTable(); } }, 'Ajustar áreas de la mesa (con la cámara)'),
-      h('button', { class: 'act primary', onClick: () => { close(); autoPerspective(); } }, '✨ Adaptar el tablero a la mesa (automático)'),
-      slider('Inclinación', 'tilt', 0, 45, 1),
-      slider('Tamaño', 'zoom', 0.7, 1.15, 0.05),
-      h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: st.camera, onChange: (e) => { st.camera = e.target.checked; saveSettings(st); applySettings(); } }), 'Usar la cámara'),
-      h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: ui.settings.camFit !== 'cover', onChange: (e) => { ui.settings.camFit = e.target.checked ? 'contain' : 'cover'; saveSettings(ui.settings); applyFit(); } }), 'Imagen de la cámara completa (sin recortar)'),
-      h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: soundOn(), onChange: (e) => setSound(e.target.checked) }), 'Efectos de sonido'),
-      h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: musicOn(), onChange: (e) => setMusic(e.target.checked) }), 'Música de fondo'),
-      h('label', { class: 'slider' }, h('span', {}, 'Volumen música'), h('input', { type: 'range', min: 0.05, max: 1, step: 0.05, value: musicVolume(), onInput: (e) => setMusicVolume(+e.target.value) })),
-      h('div', { class: 'actions' },
-        h('button', { class: 'act', onClick: () => { close(); openLog(); } }, 'Crónica de la partida'),
-        h('button', { class: 'act', onClick: () => { close(); playCard(); } }, 'Grimorio'),
-        h('button', { class: 'act danger', onClick: () => { close(); if (confirm('¿Rendirte?')) session.dispatch({ t: 'concede' }); } }, 'Rendirse'),
-        h('button', { class: 'act', onClick: () => { close(); exit(); } }, 'Salir al menú'),
-      ),
-    ));
+    openSettings({
+      tab,
+      // acciones de la partida en curso (arriba de la pestaña «Partida»)
+      gameExtra: (close) => h('div', {},
+        voice && voice.visible ? h('button', { class: 'act voice-act', style: { width: '100%', marginBottom: '8px' }, onClick: () => { close(); voice.open(); } }, voice.label || '🎙️ Sala de voz en Discord') : null,
+        split ? h('button', { class: 'act primary', style: { width: '100%', marginBottom: '8px' }, onClick: () => { close(); split.openPanel(); } }, '📷 Pantalla y cámaras') : null,
+        h('div', { class: 'actions' },
+          h('button', { class: 'act', onClick: () => { close(); openLog(); } }, 'Crónica de la partida'),
+          h('button', { class: 'act', onClick: () => { close(); playCard(); } }, 'Grimorio'),
+          h('button', { class: 'act danger', onClick: () => { close(); if (confirm('¿Rendirte?')) session.dispatch({ t: 'concede' }); } }, 'Rendirse'),
+          h('button', { class: 'act', onClick: () => { close(); exit(); } }, 'Salir al menú'))),
+      // ajustes de la mesa y la cámara
+      tableTab: (close) => {
+        const slider = (label, key, min, max, step) => h('label', { class: 'slider' }, h('span', {}, label),
+          h('input', { type: 'range', min, max, step, value: st[key], onInput: (e) => { st[key] = +e.target.value; saveSettings(st); mat.style.setProperty('--tilt', st.tilt + 'deg'); mat.style.setProperty('--zoom', st.zoom); } }));
+        return [
+          h('button', { class: 'act primary', onClick: () => { close(); calibrateTable(); } }, 'Ajustar áreas de la mesa (con la cámara)'),
+          h('button', { class: 'act primary', style: { marginTop: '6px' }, onClick: () => { close(); autoPerspective(); } }, '✨ Adaptar el tablero a la mesa (automático)'),
+          slider('Inclinación', 'tilt', 0, 45, 1),
+          slider('Tamaño', 'zoom', 0.7, 1.15, 0.05),
+          h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: st.camera, onChange: (e) => { st.camera = e.target.checked; saveSettings(st); applySettings(); } }), 'Usar la cámara'),
+          h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: ui.settings.camFit !== 'cover', onChange: (e) => { ui.settings.camFit = e.target.checked ? 'contain' : 'cover'; saveSettings(ui.settings); applyFit(); } }), 'Imagen de la cámara completa (sin recortar)'),
+        ];
+      },
+      onResetTable: () => {
+        resetTableSettings();
+        ui.settings = loadSettings();
+        applyLayout(mid, layout());
+        applyPerspective();
+        applyFit();
+        render(S());
+        toast('Mesa restablecida: vuelve a ajustarla.', 'info');
+        calibrateTable();
+      },
+    });
   }
 
   function openLog() {
@@ -2007,6 +2081,9 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
   }
 
   function exit() {
+    clearInterval(clockTimer);
+    clearTimeout(ui.autoTimer);
+    offPrefs();
     capObserver?.disconnect();
     split?.destroy();
     window.removeEventListener('devicemotion', onMotion);
@@ -2072,6 +2149,53 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
     });
     ui.hooks.add(() => split && split.refresh());
   }
+
+  // ------------------------------------------------- ajustes de la partida
+  // velocidad de los golems (salvo partidas con ritmo propio, como el tutorial)
+  const applyBotSpeed = () => { if (session.role !== 'client' && !session.fixedBotDelay) session.botDelay = botDelayFor(); };
+  applyBotSpeed();
+  const offPrefs = onPrefs((k) => {
+    if (k === 'botSpeed' || k === '*') applyBotSpeed();
+    if (k === 'turnTimer' || k === '*') ui.clockKey = null;
+    if (['expert', 'muted', 'autoPass', 'turnTimer', '*'].includes(k)) render(S());
+  });
+
+  // Reloj de turno (partidas online): lo lleva el anfitrión y lo reparte a todos.
+  const humansOnline = () => session.role === 'host' && S().players.filter((p) => !p.isBot).length > 1;
+  function syncClock(s) {
+    if (session.role !== 'host') return;
+    const T = humansOnline() ? pref('turnTimer') : 0;
+    const act = activePlayer(s);
+    const key = T && !s.winner && !act.isBot ? `${s.turn}:${act.id}:${T}` : '';
+    if (ui.clockKey === key) return;
+    ui.clockKey = key;
+    session.clock = key ? { pid: act.id, deadline: Date.now() + T * 1000, total: T } : null;
+    session.net?.broadcast({ type: 'clock', clock: session.clock ? { pid: act.id, left: T * 1000, total: T } : null });
+  }
+  ui.hooks.add(syncClock);
+  const clockTimer = setInterval(() => {
+    const c = session.clock;
+    const el = topbar.querySelector('.turn-clock');
+    if (!c) { if (el) el.remove(); return; }
+    const left = Math.max(0, Math.ceil((c.deadline - Date.now()) / 1000));
+    if (el) {
+      el.textContent = `⏳ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      el.classList.toggle('low', left <= 15);
+    } else render(S());
+    // el anfitrión pasa el turno de quien se queda sin tiempo
+    const s = S();
+    if (session.role === 'host' && left === 0 && !s.winner && activePlayer(s).id === c.pid) {
+      const who = activePlayer(s);
+      let guard = 0;
+      while (guard++ < 30 && !S().winner && activePlayer(S()).id === c.pid) {
+        const before = S();
+        session.remote(c.pid, { t: 'next' });
+        if (S() === before) break; // espera a otros (p. ej. bloqueos): le damos un poco más
+      }
+      if (activePlayer(S()).id === c.pid) { c.deadline = Date.now() + 20000; session.net?.broadcast({ type: 'clock', clock: { pid: c.pid, left: 20000, total: c.total } }); }
+      else toast(`Se acabó el tiempo de ${who.name}: su turno ha pasado.`, 'warn', 4000);
+    }
+  }, 1000);
 
   const unsub = session.subscribe(render);
   render(S());

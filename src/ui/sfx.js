@@ -1,6 +1,9 @@
 // Efectos de sonido sintetizados con Web Audio (sin archivos de audio).
 
+import { sfxGain } from '../settings.js';
+
 let ctx = null;
+let out = null; // volumen general de los efectos
 let enabled = true;
 try { enabled = localStorage.getItem('mtgvr-sound') !== 'off'; } catch { /* */ }
 
@@ -15,7 +18,10 @@ function ac() {
     const C = window.AudioContext || window.webkitAudioContext;
     if (!C) return null;
     ctx = new C();
+    out = ctx.createGain();
+    out.connect(ctx.destination);
   }
+  out.gain.value = sfxGain();
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
   return ctx;
 }
@@ -32,7 +38,7 @@ function tone(freq, { t = 0, dur = 0.2, type = 'sine', vol = 0.15, slide = 0 } =
   g.gain.setValueAtTime(0.0001, start);
   g.gain.exponentialRampToValueAtTime(vol, start + 0.015);
   g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-  o.connect(g).connect(a.destination);
+  o.connect(g).connect(out);
   o.start(start);
   o.stop(start + dur + 0.05);
 }
@@ -54,7 +60,7 @@ function noise({ t = 0, dur = 0.3, vol = 0.12, from = 400, to = 2400 } = {}) {
   const g = a.createGain();
   g.gain.setValueAtTime(vol, start);
   g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-  src.connect(f).connect(g).connect(a.destination);
+  src.connect(f).connect(g).connect(out);
   src.start(start);
 }
 
@@ -77,7 +83,7 @@ function boom() {
   const g = a.createGain();
   g.gain.setValueAtTime(0.5, t0);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  src.connect(f).connect(g).connect(a.destination);
+  src.connect(f).connect(g).connect(out);
   src.start(t0);
   tone(65, { dur: 0.6, type: 'sine', vol: 0.35, slide: 0.4 });
   tone(130, { dur: 0.25, type: 'triangle', vol: 0.15, slide: 0.3 });
@@ -131,6 +137,6 @@ const SOUNDS = {
 };
 
 export function sfx(name) {
-  if (!enabled) return;
+  if (!enabled || sfxGain() <= 0) return;
   try { SOUNDS[name] && SOUNDS[name](); } catch { /* sin audio */ }
 }

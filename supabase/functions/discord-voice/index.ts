@@ -1,4 +1,4 @@
-// Magic AR · salas de voz de Discord para las partidas online.
+// Invoka AR · salas de voz de Discord para las partidas online.
 //
 // Esta función es la ÚNICA que habla con Discord. El token del bot vive como
 // secreto de Supabase (DISCORD_BOT_TOKEN), nunca en la app ni en el repo.
@@ -82,7 +82,7 @@ async function sha256(s: string) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Usuario de Magic AR (si ha entrado en su cuenta): opcional. */
+/** Usuario de Invoka AR (si ha entrado en su cuenta): opcional. */
 async function userId(req: Request): Promise<string | null> {
   const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!token || token.startsWith('sb_') || token.split('.').length !== 3) return null;

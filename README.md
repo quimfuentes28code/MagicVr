@@ -1,4 +1,4 @@
-# MagicVR · Mesa aumentada para aprender Magic
+# Invoka AR · Mesa aumentada para jugar a Magic con tus cartas
 
 Web app para móvil: abres la app, eliges modo (tutorial, 1 contra 1 o Commander) y a través de la cámara ves tu mesa con un **tapete virtual** encima. Juegas con tus **cartas físicas**: cada vez que bajas una carta la escaneas (o la buscas por nombre) y aparece en el tapete con su animación. La app lleva las vidas, las fases del turno y resuelve los combates, y te explica en cada momento qué puedes hacer.
 
@@ -36,7 +36,7 @@ En el móvil, conectado a la misma wifi, abre la URL "Network" que muestra `npm 
 
 ### APK de Android
 
-Cada push compila un APK en GitHub Actions (workflow «APK de Android»). Descárgalo en la pestaña **Actions → última ejecución → Artifacts → MagicVR-apk**, pásalo al móvil e instálalo (hay que permitir «instalar apps de origen desconocido»).
+Cada push compila un APK en GitHub Actions (workflow «APK de Android»). Descárgalo en la pestaña **Actions → última ejecución → Artifacts → InvokaAR-apk**, pásalo al móvil e instálalo (hay que permitir «instalar apps de origen desconocido»).
 
 Para compilarlo en tu ordenador (con Android Studio instalado): `npm run build && npx cap sync android && npx cap open android`.
 

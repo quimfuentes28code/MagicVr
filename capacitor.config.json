@@ -1,6 +1,6 @@
 {
   "appId": "com.magicvr.mesa",
-  "appName": "Magic AR",
+  "appName": "Invoka AR",
   "webDir": "dist",
   "android": { "backgroundColor": "#07060c" }
 }

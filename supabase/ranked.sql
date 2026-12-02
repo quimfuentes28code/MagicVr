@@ -1,4 +1,4 @@
--- Magic AR · partidas clasificatorias (rankeds)
+-- Invoka AR · partidas clasificatorias (rankeds)
 -- Pégalo en Supabase → SQL Editor → New query → Run (después de schema.sql).
 -- Se puede ejecutar varias veces.
 --

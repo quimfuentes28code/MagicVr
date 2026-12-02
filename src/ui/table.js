@@ -1267,8 +1267,13 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       else el.append(parts.zones, parts.battle);
       el.__parts = parts;
     }
-    const creatures = p.battlefield.filter((x) => x.card.isCreature || /Planeswalker/.test(x.card.typeLine));
-    const support = p.battlefield.filter((x) => !creatures.includes(x));
+    // Lo anexado (equipos, auras) va junto a su permanente, no en su fila.
+    const everywhere = s.players.flatMap((pl) => pl.battlefield.map((perm) => ({ perm, owner: pl })));
+    const onTable = new Set(everywhere.map((x) => x.perm.uid));
+    const isAttached = (x) => x.attachedTo != null && onTable.has(x.attachedTo);
+    const placed = p.battlefield.filter((x) => !isAttached(x));
+    const creatures = placed.filter((x) => x.card.isCreature || /Planeswalker/.test(x.card.typeLine));
+    const support = placed.filter((x) => !creatures.includes(x));
     const lands = support.filter((x) => x.card.isLand);
     const others = support.filter((x) => !x.card.isLand);
 
@@ -1284,12 +1289,34 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       s.mode === 'commander' ? zone('command', 'Mando', commandZone(p), null, () => commandAction(p)) : null,
     );
 
-    const cEls = creatures.map((x) => permEl(s, x, p));
-    const lEls = [...others, ...lands].map((x) => permEl(s, x, p));
+    // permanente + lo que lleva anexado (asomando por detrás)
+    ui.groups ||= new Map();
+    let extraC = 0;
+    let extraL = 0;
+    const withAttachments = (x, row) => {
+      const host = permEl(s, x, p);
+      host.classList.remove('attached');
+      const atts = everywhere.filter((a) => a.perm.attachedTo === x.uid);
+      if (!atts.length) return host;
+      if (row === 'C') extraC += atts.length; else extraL += atts.length;
+      let g = ui.groups.get(x.uid);
+      if (!g) { g = h('div', { class: 'perm-group' }); ui.groups.set(x.uid, g); }
+      const wanted = atts.map((a, i) => {
+        const ae = permEl(s, a.perm, a.owner);
+        ae.classList.add('attached');
+        ae.style.setProperty('--i', i);
+        return ae;
+      });
+      reconcile(g, [...wanted, host]);
+      g.style.setProperty('--k', atts.length);
+      return g;
+    };
+    const cEls = creatures.map((x) => withAttachments(x, 'C'));
+    const lEls = [...others, ...lands].map((x) => withAttachments(x, 'L'));
     reconcile(parts.rowC, cEls.length ? cEls : [parts.hintC]);
     reconcile(parts.rowL, lEls.length ? lEls : [parts.hintL]);
-    parts.rowC.style.setProperty('--n', Math.max(1, creatures.length));
-    parts.rowL.style.setProperty('--n', Math.max(1, support.length));
+    parts.rowC.style.setProperty('--n', Math.max(1, creatures.length + extraC * 0.3));
+    parts.rowL.style.setProperty('--n', Math.max(1, support.length + extraL * 0.3));
     el.classList.toggle('eliminated', p.eliminated);
   }
 

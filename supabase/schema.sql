@@ -1,4 +1,4 @@
--- Magic AR · base de datos (Supabase)
+-- Invoka AR · base de datos (Supabase)
 -- Pégalo entero en Supabase → SQL Editor → New query → Run. Se puede ejecutar
 -- más de una vez sin romper nada.
 --

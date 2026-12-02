@@ -64,10 +64,10 @@ function subScreen(title, onBack, ...kids) {
     h('div', { class: 'sub-head' }, h('button', { class: 'rune-btn', onClick: onBack }, icon('back')), h('h2', {}, title)),
     h('div', { class: 'content' }, ...kids));
 }
-/** Logotipo: «Magic» dorado + emblema «AR» (realidad aumentada) con esquinas de escáner. */
+/** Logotipo: «Invoka» dorado + emblema «AR» (realidad aumentada) con esquinas de escáner. */
 function logo(small = false) {
   return h('div', { class: 'logo' + (small ? ' small' : '') },
-    h('span', { class: 'logo-title' }, 'Magic'),
+    h('span', { class: 'logo-title' }, 'Invoka'),
     h('span', { class: 'logo-ar', title: 'Realidad aumentada' },
       h('i', { class: 'k tl' }), h('i', { class: 'k tr' }), h('i', { class: 'k bl' }), h('i', { class: 'k br' }),
       h('b', {}, 'AR'), h('i', { class: 'scan' })));
@@ -699,7 +699,7 @@ function openMenuSettings() {
 }
 
 function share(code) {
-  const text = `¡Únete a mi partida de Magic AR! Código del portal: ${code}\n${location.href}`;
+  const text = `¡Únete a mi partida de Invoka AR! Código del portal: ${code}\n${location.href}`;
   if (navigator.share) navigator.share({ text }).catch(() => {});
   else navigator.clipboard?.writeText(text).then(() => toast('Código copiado'));
 }

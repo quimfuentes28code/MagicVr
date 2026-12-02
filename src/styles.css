@@ -762,7 +762,7 @@ h1, h2, h3, h4 { font-family: var(--title); font-weight: 700; letter-spacing: 0.
 .act.small { padding: 4px 10px; font-size: 13px; }
 @media (max-width: 700px) { .scan-frame { left: 30%; height: min(70vh, 420px); } .scan-side { width: 44vw; } }
 
-/* ---------- logotipo Magic AR ---------- */
+/* ---------- logotipo Invoka AR ---------- */
 .logo { display: inline-flex; align-items: center; gap: clamp(10px, 2vh, 18px); }
 .logo .logo-title { display: block; }
 .logo-ar { position: relative; display: inline-flex; align-items: center; justify-content: center; overflow: hidden;

@@ -1,4 +1,4 @@
--- Magic AR · salas de voz de Discord
+-- Invoka AR · salas de voz de Discord
 -- Pégalo en Supabase → SQL Editor → New query → Run. Se puede ejecutar varias veces.
 -- Estas tablas sólo las usa la función «discord-voice» (con la clave de servicio):
 -- la app no puede leerlas ni escribirlas.

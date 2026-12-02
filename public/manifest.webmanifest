@@ -1,6 +1,6 @@
 {
-  "name": "Magic AR – Realidad aumentada",
-  "short_name": "Magic AR",
+  "name": "Invoka AR – Realidad aumentada",
+  "short_name": "Invoka AR",
   "description": "Aprende y juega a Magic con tus cartas físicas y la cámara del móvil.",
   "start_url": "./",
   "scope": "./",

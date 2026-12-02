@@ -1,22 +1,37 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <radialGradient id="g" cx="50%" cy="38%" r="72%"><stop offset="0" stop-color="#3d2466"/><stop offset="1" stop-color="#07060c"/></radialGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset=".55" stop-color="#d9ad55"/><stop offset="1" stop-color="#8a6326"/></linearGradient>
+    <radialGradient id="bg" cx="50%" cy="42%" r="75%"><stop offset="0" stop-color="#4b2a88"/><stop offset=".55" stop-color="#1c1036"/><stop offset="1" stop-color="#07060c"/></radialGradient>
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffd27a" stop-opacity=".35"/><stop offset=".6" stop-color="#9b6bff" stop-opacity=".18"/><stop offset="1" stop-color="#9b6bff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c4"/><stop offset=".5" stop-color="#e2b14e"/><stop offset="1" stop-color="#8a5f1e"/></linearGradient>
+    <linearGradient id="cardfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1650"/><stop offset="1" stop-color="#0d0718"/></linearGradient>
+    <radialGradient id="light" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff6d8" stop-opacity=".95"/><stop offset=".45" stop-color="#ffcf6a" stop-opacity=".45"/><stop offset="1" stop-color="#ffcf6a" stop-opacity="0"/></radialGradient>
     <linearGradient id="ar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#9be8ff"/><stop offset="1" stop-color="#7a5cff"/></linearGradient>
-    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="8"/></filter>
   </defs>
-  <rect width="512" height="512" rx="110" fill="url(#g)"/>
-  <circle cx="256" cy="230" r="176" fill="none" stroke="url(#gold)" stroke-width="4" stroke-dasharray="6 12" opacity=".7"/>
-  <!-- M biselada -->
-  <path d="M112 330 L150 318 L150 150 L132 140 L132 124 L200 124 L256 250 L312 124 L380 124 L380 140 L362 150 L362 318 L400 330 L400 346 L296 346 L296 330 L322 318 L322 196 L264 330 L248 330 L190 196 L190 318 L216 330 L216 346 L112 346 Z"
-        fill="url(#gold)" stroke="#3a2410" stroke-width="5" stroke-linejoin="round"/>
-  <path d="M150 150 L150 318 M362 150 L362 318" stroke="#fff6d6" stroke-width="3" opacity=".55"/>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <g transform="translate(0 0) scale(1)">
+  <g filter="url(#soft)">
+    <circle cx="256" cy="222" r="180" fill="url(#halo)"/>
+  </g>
+  <circle cx="256" cy="222" r="178" fill="none" stroke="url(#gold)" stroke-width="6"/>
+  <circle cx="256" cy="222" r="150" fill="none" stroke="url(#gold)" stroke-width="2.5" opacity=".75"/>
+  <g stroke="url(#gold)" stroke-width="3" stroke-linecap="round" opacity=".9"><line x1="256.0" y1="66.0" x2="256.0" y2="52.0"/><line x1="283.1" y1="68.4" x2="284.5" y2="60.5"/><line x1="309.4" y1="75.4" x2="312.1" y2="67.9"/><line x1="334.0" y1="86.9" x2="341.0" y2="74.8"/><line x1="356.3" y1="102.5" x2="361.4" y2="96.4"/><line x1="375.5" y1="121.7" x2="381.6" y2="116.6"/><line x1="391.1" y1="144.0" x2="403.2" y2="137.0"/><line x1="402.6" y1="168.6" x2="410.1" y2="165.9"/><line x1="409.6" y1="194.9" x2="417.5" y2="193.5"/><line x1="412.0" y1="222.0" x2="426.0" y2="222.0"/><line x1="409.6" y1="249.1" x2="417.5" y2="250.5"/><line x1="402.6" y1="275.4" x2="410.1" y2="278.1"/><line x1="391.1" y1="300.0" x2="403.2" y2="307.0"/><line x1="375.5" y1="322.3" x2="381.6" y2="327.4"/><line x1="356.3" y1="341.5" x2="361.4" y2="347.6"/><line x1="334.0" y1="357.1" x2="341.0" y2="369.2"/><line x1="309.4" y1="368.6" x2="312.1" y2="376.1"/><line x1="283.1" y1="375.6" x2="284.5" y2="383.5"/><line x1="256.0" y1="378.0" x2="256.0" y2="392.0"/><line x1="228.9" y1="375.6" x2="227.5" y2="383.5"/><line x1="202.6" y1="368.6" x2="199.9" y2="376.1"/><line x1="178.0" y1="357.1" x2="171.0" y2="369.2"/><line x1="155.7" y1="341.5" x2="150.6" y2="347.6"/><line x1="136.5" y1="322.3" x2="130.4" y2="327.4"/><line x1="120.9" y1="300.0" x2="108.8" y2="307.0"/><line x1="109.4" y1="275.4" x2="101.9" y2="278.1"/><line x1="102.4" y1="249.1" x2="94.5" y2="250.5"/><line x1="100.0" y1="222.0" x2="86.0" y2="222.0"/><line x1="102.4" y1="194.9" x2="94.5" y2="193.5"/><line x1="109.4" y1="168.6" x2="101.9" y2="165.9"/><line x1="120.9" y1="144.0" x2="108.8" y2="137.0"/><line x1="136.5" y1="121.7" x2="130.4" y2="116.6"/><line x1="155.7" y1="102.5" x2="150.6" y2="96.4"/><line x1="178.0" y1="86.9" x2="171.0" y2="74.8"/><line x1="202.6" y1="75.4" x2="199.9" y2="67.9"/><line x1="228.9" y1="68.4" x2="227.5" y2="60.5"/></g>
+  <!-- carta invocada -->
+  <g transform="translate(256 222) rotate(-7)">
+    <rect x="-74" y="-103" width="148" height="206" rx="15" fill="url(#cardfill)" stroke="url(#gold)" stroke-width="8"/>
+    <rect x="-59" y="-88" width="118" height="176" rx="8" fill="none" stroke="url(#gold)" stroke-width="2.5" opacity=".65"/>
+    <circle r="66" fill="url(#light)"/>
+    <path d="M0 -64 L13 -13 L64 0 L13 13 L0 64 L-13 13 L-64 0 L-13 -13 Z" fill="url(#gold)" stroke="#5a3a10" stroke-width="2" filter="url(#glow)"/>
+    <path d="M0 -34 L6 -6 L34 0 L6 6 L0 34 L-6 6 L-34 0 L-6 -6 Z" fill="#fff6d8" transform="rotate(45)" opacity=".85"/>
+    <circle r="9" fill="#fffbea"/>
+  </g>
+  <path transform="translate(118 92) scale(1.4)" d="M0 -10 L2.2 -2.2 L10 0 L2.2 2.2 L0 10 L-2.2 2.2 L-10 0 L-2.2 -2.2 Z" fill="#fff3c4" opacity="0.9"/><path transform="translate(402 118) scale(1.1)" d="M0 -10 L2.2 -2.2 L10 0 L2.2 2.2 L0 10 L-2.2 2.2 L-10 0 L-2.2 -2.2 Z" fill="#fff3c4" opacity="0.8"/><path transform="translate(392 330) scale(0.9)" d="M0 -10 L2.2 -2.2 L10 0 L2.2 2.2 L0 10 L-2.2 2.2 L-10 0 L-2.2 -2.2 Z" fill="#fff3c4" opacity="0.7"/><path transform="translate(124 318) scale(1)" d="M0 -10 L2.2 -2.2 L10 0 L2.2 2.2 L0 10 L-2.2 2.2 L-10 0 L-2.2 -2.2 Z" fill="#fff3c4" opacity="0.75"/>
   <!-- emblema AR -->
-  <g transform="translate(256 412)">
-    <rect x="-86" y="-46" width="172" height="92" rx="16" fill="#0b0718" stroke="#9be8ff" stroke-width="4" filter="url(#glow)"/>
-    <g fill="none" stroke="#bff1ff" stroke-width="6" stroke-linecap="square">
-      <path d="M-72 -18 V-32 H-58 M58 -32 H72 V-18 M72 18 V32 H58 M-58 32 H-72 V18"/>
-    </g>
-    <text x="0" y="22" text-anchor="middle" font-family="Cinzel, Georgia, 'Times New Roman', serif" font-weight="900" font-size="64" fill="url(#ar)" letter-spacing="4" filter="url(#glow)">AR</text>
+  <g transform="translate(256 418)">
+    <rect x="-88" y="-46" width="176" height="92" rx="16" fill="#0b0718" stroke="#9be8ff" stroke-width="4" filter="url(#glow)"/>
+    <g fill="none" stroke="#bff1ff" stroke-width="6" stroke-linecap="square"><path d="M-74 -18 V-32 H-60 M60 -32 H74 V-18 M74 18 V32 H60 M-60 32 H-74 V18"/></g>
+    <text x="0" y="22" text-anchor="middle" font-family="Cinzel, Georgia, serif" font-weight="900" font-size="62" fill="url(#ar)" letter-spacing="4" filter="url(#glow)">AR</text>
+  </g>
   </g>
 </svg>

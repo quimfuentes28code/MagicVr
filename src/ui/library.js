@@ -12,6 +12,7 @@ import { displayName } from '../engine/game.js';
 import { cardByOracle } from '../carddb.js';
 import { sfx } from './sfx.js';
 import { buzz } from '../native.js';
+import { creatorView, openBuilder } from './deckcreator.js';
 
 const KEY = 'mtgvr-library';
 
@@ -134,8 +135,9 @@ function libraryHome(tab = 'decks') {
   lib = load();
   const tabs = h('div', { class: 'book-tabs' },
     h('button', { class: 'sigil-opt' + (tab === 'decks' ? ' on' : ''), onClick: () => libraryHome('decks') }, icon('cards'), `Mis mazos (${lib.decks.length})`),
-    h('button', { class: 'sigil-opt' + (tab === 'coll' ? ' on' : ''), onClick: () => libraryHome('coll') }, icon('book'), `Mi colección (${countOf(lib.collection)})`));
-  const body = tab === 'decks' ? decksView() : collectionView();
+    h('button', { class: 'sigil-opt' + (tab === 'coll' ? ' on' : ''), onClick: () => libraryHome('coll') }, icon('book'), `Mi colección (${countOf(lib.collection)})`),
+    h('button', { class: 'sigil-opt' + (tab === 'creator' ? ' on' : ''), onClick: () => libraryHome('creator') }, '🧙 Creador de mazos'));
+  const body = tab === 'decks' ? decksView() : tab === 'creator' ? creatorView() : collectionView();
   clear(root).append(shell('Biblioteca', goBack, h('div', { class: 'book' }, tabs, body)));
 }
 
@@ -198,6 +200,7 @@ function deckScreen(id) {
     h('div', { class: 'lib-actions' },
       h('button', { class: 'gem small', onClick: () => scanScreen({ deckId: deck.id }) }, icon('eye'), 'Escanear cartas'),
       h('button', { class: 'gem small bronze', onClick: () => openPicker((card) => { const k = addTo(deck.cards, card); syncCollection(deck, k); save(); toast(`${displayName(card)} añadida.`); deckScreen(id); }, { title: 'Añadir al mazo', confirmLabel: 'Añadir al mazo', showLands: true }) }, icon('grimoire'), 'Añadir buscando'),
+      h('button', { class: 'gem small bronze', onClick: () => openBuilder(deck.id) }, '🧙 Creador'),
       h('button', { class: 'gem small bronze', onClick: () => deckOptions(deck) }, icon('gear'), 'Opciones')),
     cmd ? [h('h3', { class: 'lib-group' }, 'Comandante'), h('div', { class: 'deck-grid' }, cardTile(cmd, () => entrySheet(deck, deck.commander), h('span', { class: 'lib-crown' }, icon('crown'))))] : null,
     order.filter((g) => groups.has(g)).map((g) => [
@@ -397,3 +400,14 @@ function scanScreen({ deckId = null, collection = false }) {
   }).catch((e) => { status.textContent = cameraErrorText(e) + ' Puedes añadir las cartas con «Buscar».'; });
 }
 
+
+// ------------------------------------------------------------ para el creador de mazos
+export const libApi = {
+  get lib() { return lib; },
+  reload() { lib = load(); return lib; },
+  save, newDeck, addTo, keyOf, entryOf, cardOfEntry, countOf, entryName,
+  deckScreen: (id) => deckScreen(id),
+  home: (tab) => libraryHome(tab),
+  get root() { return root; },
+  get shell() { return shell; },
+};

@@ -273,6 +273,171 @@ export function locateCard(g, W, H, hint = null) {
   return best;
 }
 
+/**
+ * Busca una carta en TODA la imagen (cualquier posición, tamaño y giro), sin
+ * recuadro. g: gris W×H (~240 px de alto). hint: { cx, cy, h, ang } anterior.
+ * Devuelve [{ cx, cy, h, ang, score }] de mejor a peor (propuestas distintas).
+ */
+export function findCards(g, W, H, hint = null) {
+  const { gx, gy } = sobel(g, W, H);
+  const gm = new Float32Array(W * H);
+  for (let i = 0; i < gm.length; i++) gm[i] = Math.hypot(gx[i], gy[i]);
+  const F = { gx, gy, gm, W, H };
+  const W2 = W >> 1;
+  const H2 = H >> 1;
+  const g2 = new Float32Array(W2 * H2);
+  for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) {
+    const i = 2 * y * W + 2 * x;
+    g2[y * W2 + x] = (g[i] + g[i + 1] + g[i + W] + g[i + W + 1]) / 4;
+  }
+  const s2 = sobel(g2, W2, H2);
+  const gm2 = new Float32Array(W2 * H2);
+  for (let i = 0; i < gm2.length; i++) gm2[i] = Math.hypot(s2.gx[i], s2.gy[i]);
+  const F2 = { gx: s2.gx, gy: s2.gy, gm: gm2, W: W2, H: H2 };
+  const cands = [];
+  const D = Math.PI / 180;
+  const minDim = Math.min(W, H);
+  const push = (cx, cy, h, ang) => {
+    // la carta tiene que verse casi entera
+    const w = h * ASPECT;
+    const ex = (Math.abs(Math.cos(ang)) * w + Math.abs(Math.sin(ang)) * h) / 2;
+    const ey = (Math.abs(Math.sin(ang)) * w + Math.abs(Math.cos(ang)) * h) / 2;
+    if (cx - ex < -0.06 * ex || cx + ex > W + 0.06 * ex || cy - ey < -0.06 * ey || cy + ey > H + 0.06 * ey) return;
+    cands.push([cx, cy, h, ang]);
+  };
+  // Búsqueda gruesa propia: los ángulos salen del histograma de orientaciones de
+  // los bordes (los lados de una carta dan un pico claro), y los mapas de borde
+  // se suavizan para que una cuadrícula espaciada no «se salte» la carta.
+  const n2 = W2 * H2;
+  const angles = [];
+  if (hint) for (let da = -2; da <= 2; da++) angles.push(hint.ang + da * 3 * D);
+  else {
+    const hist = new Float32Array(90);
+    let mean = 0;
+    for (let i = 0; i < n2; i++) mean += gm2[i];
+    mean /= n2;
+    for (let i = 0; i < n2; i++) {
+      if (gm2[i] < 1.5 * mean) continue;
+      let a = (Math.atan2(s2.gy[i], s2.gx[i]) / D) % 90;
+      if (a < 0) a += 90;
+      hist[Math.floor(a) % 90] += gm2[i];
+    }
+    const sm = new Float32Array(90);
+    for (let i = 0; i < 90; i++) for (let d = -3; d <= 3; d++) sm[i] += hist[(i + d + 90) % 90] * (4 - Math.abs(d));
+    const peaks = [];
+    for (let i = 0; i < 90; i++) if (sm[i] >= sm[(i + 89) % 90] && sm[i] > sm[(i + 1) % 90]) peaks.push([sm[i], i]);
+    peaks.sort((x, y) => y[0] - x[0]);
+    const top = peaks.length ? peaks[0][0] : 0;
+    for (const [v, i] of peaks.slice(0, 3)) {
+      if (v < 0.35 * top) break;
+      // normal del borde a i° → la carta puede estar a i° o a i−90° (vertical u horizontal)
+      for (const base of [i, i - 90]) for (const d of [-2.5, 2.5]) angles.push((base + d) * D);
+    }
+    if (!angles.length) for (let a = -90; a < 90; a += 10) angles.push(a * D);
+  }
+  // integral para suavizar (caja de radio r)
+  const blur = (src, r) => {
+    const I = new Float64Array((W2 + 1) * (H2 + 1));
+    for (let y = 0; y < H2; y++) { let row = 0; for (let x = 0; x < W2; x++) { row += src[y * W2 + x]; I[(y + 1) * (W2 + 1) + x + 1] = I[y * (W2 + 1) + x + 1] + row; } }
+    const out = new Float32Array(n2);
+    for (let y = 0; y < H2; y++) {
+      const y0 = Math.max(0, y - r); const y1 = Math.min(H2, y + r + 1);
+      for (let x = 0; x < W2; x++) {
+        const x0 = Math.max(0, x - r); const x1 = Math.min(W2, x + r + 1);
+        out[y * W2 + x] = (I[y1 * (W2 + 1) + x1] - I[y0 * (W2 + 1) + x1] - I[y1 * (W2 + 1) + x0] + I[y0 * (W2 + 1) + x0]) / ((y1 - y0) * (x1 - x0));
+      }
+    }
+    return out;
+  };
+  const scored = [];
+  let max = 0;
+  const T = T10;
+  for (const ang of angles) {
+    const c = Math.cos(ang);
+    const sn = Math.sin(ang);
+    const Dtb = new Float32Array(n2);
+    const Dlr = new Float32Array(n2);
+    for (let i = 0; i < n2; i++) { Dtb[i] = Math.abs(-sn * s2.gx[i] + c * s2.gy[i]); Dlr[i] = Math.abs(c * s2.gx[i] + sn * s2.gy[i]); }
+    const maps = { 1: [blur(Dtb, 1), blur(Dlr, 1)], 2: [blur(Dtb, 2), blur(Dlr, 2)] };
+    const sizes = hint ? [-2, -1, 0, 1, 2].map((d) => hint.h * (1 + d * 0.04)) : (() => { const o = []; for (let hf = 0.22; hf <= 1.02; hf *= 1.12) o.push(hf * minDim); return o; })();
+    for (const h of sizes) {
+      const h2 = h / 2;
+      const w2 = h2 * ASPECT;
+      const r = h2 > 45 ? 2 : 1;
+      const [MT, ML] = maps[r];
+      // posiciones de las muestras de los 4 lados respecto al centro (en media resolución)
+      const offs = SIDES.map(([mx, my, ax, ay, L]) => {
+        const len = L === 'w' ? w2 : h2;
+        const o = [];
+        for (const t of T) { const tt = (t - 0.5) * len; const px = mx * w2 + ax * tt; const py = my * h2 + ay * tt; o.push(px * c - py * sn, px * sn + py * c); }
+        return { o, M: ay === 0 ? MT : ML };
+      });
+      const step = hint ? 0.03 * h2 : Math.max(1.5, (r === 2 ? 0.09 : 0.075) * h2);
+      const pts = [];
+      if (hint) { for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) pts.push([hint.cx / 2 + dx * step, hint.cy / 2 + dy * step]); }
+      else for (let y = step / 2; y < H2; y += step) for (let x = step / 2; x < W2; x += step) pts.push([x, y]);
+      for (const [x, y] of pts) {
+        if (!hint) {
+          const ex = (Math.abs(c) * w2 + Math.abs(sn) * h2) / 2;
+          const ey = (Math.abs(sn) * w2 + Math.abs(c) * h2) / 2;
+          if (x - ex < -0.06 * ex || x + ex > W2 + 0.06 * ex || y - ey < -0.06 * ey || y + ey > H2 + 0.06 * ey) continue;
+        }
+        let logSum = 0;
+        for (const { o, M } of offs) {
+          let e = 0;
+          for (let k = 0; k < o.length; k += 2) {
+            let xi = (x + o[k] + 0.5) | 0; let yi = (y + o[k + 1] + 0.5) | 0;
+            xi = xi < 0 ? 0 : xi >= W2 ? W2 - 1 : xi; yi = yi < 0 ? 0 : yi >= H2 ? H2 - 1 : yi;
+            e += M[yi * W2 + xi];
+          }
+          logSum += Math.log(e / (o.length / 2) + 1e-3);
+        }
+        const v = Math.exp(logSum / 4);
+        if (v > max) max = v;
+        scored.push([v, [x * 2, y * 2, h, ang]]);
+      }
+    }
+  }
+  if (globalThis.__findDbg) globalThis.__findDbg({ n: scored.length, max, angles: angles.map((a) => Math.round(a / D)), fine: (p) => rectScore(F, ...p, T20, BAND3, true) });
+  const thr = 0.5 * max;
+  const kept = scored.filter((x) => x[0] >= thr).sort((x, y) => y[0] - x[0]);
+  scored.length = 0;
+  scored.push(...kept);
+  // propuestas distintas: la mejor y otras en otro sitio; entre las buenas, se prefiere la más grande
+  const good = scored.filter((x) => x[0] >= 0.62 * max).sort((a, b) => b[1][2] - a[1][2] || b[0] - a[0]);
+  const starts = [];
+  const same = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.25 * Math.max(p[2], q[2]) && Math.abs(p[2] / q[2] - 1) < 0.2;
+  // 1ª: la más grande de las buenas (el borde de la carta, no su ilustración); luego, las de mejor puntuación
+  for (const list of [good.slice(0, 1), scored.slice(0, 400), good.slice(0, 60)]) {
+    for (const [, p] of list) {
+      if (starts.length >= 4) break;
+      if (starts.some((q) => same(p, q))) continue;
+      starts.push(p);
+    }
+  }
+  const out = starts.map((p0) => {
+    let top = [p0];
+    let best = null;
+    for (const [dp, dhf, da] of [[0.03, 0.04, 3], [0.012, 0.015, 1.2], [0.005, 0.006, 0.5]]) {
+      const cs = [];
+      for (const [cx, cy, h, ang] of top) {
+        const d = dp * h;
+        for (let ax = -1; ax <= 1; ax++) for (let ay = -1; ay <= 1; ay++) for (let ah = -1; ah <= 1; ah++) for (let aa = -1; aa <= 1; aa++) {
+          cs.push([cx + ax * d, cy + ay * d, h * (1 + ah * dhf), ang + aa * da * D]);
+        }
+      }
+      const r = cs.map((p) => [rectScore(F, ...p, T20, BAND3, true), p]).sort((a, b) => b[0] - a[0]);
+      top = r.slice(0, 3).map((x) => x[1]);
+      best = r[0];
+    }
+    const [cx, cy, h, ang] = best[1];
+    return { cx, cy, h, ang, score: best[0] };
+  });
+  // con pista: si la carta ya no está ahí, búsqueda completa
+  if (hint && hint.score && (!out[0] || out[0].score < 0.55 * hint.score)) return findCards(g, W, H, null);
+  return out;
+}
+
 // ------------------------------------------------------------- huella
 
 /** Huella a partir del interior normalizado de la carta (gris NW×NH). */
@@ -688,6 +853,24 @@ export function processFrame(rgba, w, h, opts, db = hashDb) {
   let full = { g: grayFromRGBA(rgba, w, h), W: w, H: h };
   // Mesa en perspectiva: enderezamos la zona (cuadrilátero → rectángulo) antes de nada.
   let hq = null;
+  let found = null;
+  if (opts.find) {
+    // Sin recuadro: primero se busca la carta en toda la imagen y se recorta
+    // girada alrededor de ella (queda derecha y centrada para reconocerla).
+    const s0 = downscaleGray(full.g, w, h, 240);
+    const kk = h / s0.H;
+    const fh = opts.findHint ? { cx: opts.findHint.cx / kk - 0.5, cy: opts.findHint.cy / kk - 0.5, h: opts.findHint.h / kk, ang: opts.findHint.ang, score: opts.findHint.score } : null;
+    const list = findCards(s0.g, s0.W, s0.H, fh);
+    const f = list[Math.min(list.length - 1, opts.findPick || 0)];
+    if (!f) return { res: null, loc: null, k: 1, enclosed: 0, hq: null, found: null };
+    found = { cx: (f.cx + 0.5) * kk, cy: (f.cy + 0.5) * kk, h: f.h * kk, ang: f.ang, score: f.score, n: list.length };
+    const m = 0.22;
+    const Hq = found.h * (1 + 2 * m);
+    const Wq = Hq * ASPECT;
+    const c = Math.cos(found.ang);
+    const sn = Math.sin(found.ang);
+    opts = { ...opts, aspect: ASPECT, quad: [[-Wq / 2, -Hq / 2], [Wq / 2, -Hq / 2], [Wq / 2, Hq / 2], [-Wq / 2, Hq / 2]].map(([x, y]) => [found.cx + x * c - y * sn, found.cy + x * sn + y * c]) };
+  }
   if (opts.quad) {
     const q = opts.quad;
     const side = (a, b) => Math.hypot(q[a][0] - q[b][0], q[a][1] - q[b][1]);
@@ -722,12 +905,17 @@ export function processFrame(rgba, w, h, opts, db = hashDb) {
   }
   const k = h / small.H;
   const T1 = Date.now();
-  let loc = locateCard(small.g, small.W, small.H, opts.hint || null);
+  // sin recuadro ya sabemos dónde está: centrada y derecha en el recorte (búsqueda local, rápida)
+  const findHint = found && !opts.hint ? { cx: small.W / 2 - 0.5, cy: small.H / 2 - 0.5, h: small.H / 1.44, ang: 0 } : null;
+  let loc = locateCard(small.g, small.W, small.H, opts.hint || findHint);
   if (opts.hint && loc.score < opts.hint.score * 0.6) loc = locateCard(small.g, small.W, small.H, null);
   const T2 = Date.now();
   // el localizador usa centros de píxel en enteros; la imagen, en i + 0,5
   const toFull = (l) => ({ cx: (l.cx + 0.5) * k, cy: (l.cy + 0.5) * k, h: l.h * k, ang: l.ang });
-  const res = identify(full, { ...toFull(loc), alts: (loc.alts || []).map(toFull) }, db, { altFrom: opts.altFrom || 0, altCount: opts.altCount ?? 99 });
+  const alts = (loc.alts || []).map(toFull);
+  // sin recuadro la carta puede estar del revés: también se prueba girada 180°
+  if (opts.find) alts.unshift({ ...toFull(loc), ang: loc.ang + Math.PI });
+  const res = identify(full, { ...toFull(loc), alts }, db, { altFrom: opts.find ? 0 : (opts.altFrom || 0), altCount: opts.find ? 3 : (opts.altCount ?? 99) });
   let enclosed = 0;
   if (res) {
     res.image = db.image(res.i);
@@ -740,5 +928,5 @@ export function processFrame(rgba, w, h, opts, db = hashDb) {
     }
   }
   const T3 = Date.now();
-  return { dbg, res, loc: { cx: loc.cx, cy: loc.cy, h: loc.h, ang: loc.ang, score: loc.score }, k, enclosed, hq, times: [T1 - T0, T2 - T1, T3 - T2] };
+  return { dbg, res, loc: { cx: loc.cx, cy: loc.cy, h: loc.h, ang: loc.ang, score: loc.score }, k, enclosed, hq, found, times: [T1 - T0, T2 - T1, T3 - T2] };
 }

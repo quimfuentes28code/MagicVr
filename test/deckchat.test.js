@@ -111,3 +111,34 @@ test('colección vacía', () => {
   const r = chatTurn('hazme un mazo rojo', newChat(), []);
   assert.match(r.lines[0], /colección está vacía/);
 });
+
+test('cantidades: tamaño, tierras, criaturas y hechizos (también con letras)', () => {
+  const r = parseRequest('quiero un mazo blanco y azul de cuarenta cartas con 17 tierras, quince criaturas y 8 hechizos', pool);
+  assert.equal(r.opts.size, 40);
+  assert.equal(r.opts.lands, 17);
+  assert.equal(r.opts.creatures, 15);
+  assert.equal(r.opts.spells, 8);
+  assert.equal(r.opts.format, '1v1');
+  assert.ok(!r.opts.prefer, '«8 hechizos» no es el tema «hechizos»');
+  const d = buildDeck(pool, { format: '1v1', colors: ['W', 'U'], size: 40, lands: 17, creatures: 15, spells: 8 });
+  assert.equal(d.total, 40);
+  assert.equal(d.stats.creatures, 15);
+  assert.equal(d.landTarget, 17);
+  assert.equal(parseRequest('muéstramelo carta a carta', pool).intent, 'steps');
+});
+
+test('excluir cartas y mantener las que ya están puestas', () => {
+  const d = buildDeck(pool, { format: '1v1', colors: ['W', 'U'], exclude: [path.id], base: [{ card: draw, n: 2 }] });
+  assert.ok(!d.spells.some((s) => s.card === path));
+  assert.ok(d.spells.find((s) => s.card === draw).n >= 2);
+  assert.equal(d.total, 60);
+});
+
+test('conversación: al cambiar las tierras se recalcula el resto', () => {
+  const mem = newChat('1v1');
+  chatTurn('mazo blanco y azul de 60 cartas con 24 tierras, 20 criaturas y 16 hechizos', mem, pool);
+  const b = chatTurn('con 22 tierras', mem, pool);
+  assert.equal(b.deck.landTarget, 22);
+  assert.equal(b.deck.total, 60);
+  assert.equal(b.deck.stats.creatures, 20);
+});

@@ -444,6 +444,30 @@ export function buildDeck(pool, opts = {}) {
   const tpl = templateById(format, opts.template);
   const style = tpl && tpl.style ? tpl.style : opts.style && opts.style !== 'auto' ? opts.style : guessStyle(pool);
   const P = plan(format, style, opts.template);
+  // reparto a medida: { size, lands, creatures, spells } (el que falte se deduce)
+  let { size, lands: wantLands, creatures: wantCrea, spells: wantSpells } = opts;
+  if (format === 'commander') size = 100;
+  const known = [wantLands, wantCrea, wantSpells].filter((v) => v != null).length;
+  if (!size && known === 3) size = wantLands + wantCrea + wantSpells;
+  if (size && format !== 'commander') {
+    size = Math.max(20, Math.min(250, size));
+    if (wantLands == null) wantLands = wantCrea != null && wantSpells != null ? Math.max(0, size - wantCrea - wantSpells) : Math.round(P.lands * size / P.size);
+    P.size = size;
+  }
+  if (wantLands != null) P.lands = Math.max(0, Math.min(P.size - 1, wantLands));
+  const nonland0 = P.size - P.lands - (format === 'commander' ? 1 : 0);
+  if (wantCrea != null && wantSpells == null) wantSpells = Math.max(0, nonland0 - wantCrea);
+  if (wantSpells != null && wantCrea == null) wantCrea = Math.max(0, nonland0 - wantSpells);
+  // la curva y las cuotas se escalan al número de cartas que no son tierra
+  const curveSum = Object.values(P.curve).reduce((a, b) => a + b, 0);
+  if (curveSum && Math.abs(curveSum - nonland0) > 2) {
+    const k = nonland0 / curveSum;
+    for (const b of Object.keys(P.curve)) P.curve[b] = Math.round(P.curve[b] * k);
+    for (const r of Object.keys(P.quota)) P.quota[r] = Math.max(1, Math.round(P.quota[r] * k));
+  }
+  const fixedLands = wantLands != null || opts.lockLands != null;
+  if (opts.lockLands != null) P.lands = opts.lockLands;
+  const exclude = new Set(opts.exclude || []);
   // preferencias del asistente: { prefer: [temas], tribe, avoid: [papeles], more: [papeles], power }
   const pref = { tags: opts.prefer || [], more: opts.more || [], avoid: opts.avoid || [], power: !!opts.power };
   for (const r of pref.more) if (r !== 'creatures') P.quota[r] = (P.quota[r] || 0) + (format === 'commander' ? 5 : 3);
@@ -460,7 +484,7 @@ export function buildDeck(pool, opts = {}) {
   ident = COLORS.filter((c) => ident.includes(c));
 
   const avoidOk = (c) => { const r = (c._cls || (c._cls = classify(c))).roles; return !pref.avoid.some((a) => (a === 'creatures' ? c.isCreature : r.has(a))); };
-  const cands = pool.filter((x) => !x.card.isLand && !isBasic(x.card) && x !== commander && playable(x.card, format) && fitsIdentity(x.card, ident, format) && !offColorMana(x.card, ident) && avoidOk(x.card));
+  const cands = pool.filter((x) => !x.card.isLand && !isBasic(x.card) && x !== commander && playable(x.card, format) && fitsIdentity(x.card, ident, format) && !offColorMana(x.card, ident) && avoidOk(x.card) && !exclude.has(x.card.id));
   const auto = themesOf(commander ? [...cands, commander, commander] : cands);
   const themes = auto.themes;
   let tribe = auto.tribe;
@@ -488,6 +512,7 @@ export function buildDeck(pool, opts = {}) {
       const n = cur ? cur.n : 0;
       const legendCap = format === 'commander' ? 1 : x.card.isLegendary ? 2 : P.maxCopies;
       if (n >= Math.min(x.owned, legendCap)) continue;
+      if (wantCrea != null && (x.card.isCreature ? st.creatures >= wantCrea : st.count - st.creatures >= wantSpells)) continue;
       const { s, why } = contextScore(x.card, st, P, themes, tribeFinal, style, format, n, noiseOf.get(x.card.id), tribe ? tribeWeight : 0.8, pref);
       if (!best || s > best.s) best = { x, s, why };
     }
@@ -503,7 +528,7 @@ export function buildDeck(pool, opts = {}) {
   // curva más cara → una tierra más; muy barata → una menos (en Duelo), y se compensa con una carta
   const avgOf = () => [...chosen.values()].reduce((a, p) => a + (p.card.cmc || 0) * p.n, 0) / Math.max(1, st.count);
   let landCount = P.lands;
-  if (format === '1v1' && st.count === nonlandTarget) {
+  if (format === '1v1' && st.count === nonlandTarget && !fixedLands && wantCrea == null) {
     const avg = avgOf();
     if (avg < 2.2 && pickOne()) landCount--;
     else if (avg > 3.4 && order.length) {
@@ -517,11 +542,13 @@ export function buildDeck(pool, opts = {}) {
   }
   const picks = [...chosen.values()];
   const missing = Math.max(0, P.size - landCount - (commander ? 1 : 0) - st.count);
-  const lands = buildLands(pool, ident, P, picks, { basics: opts.basics !== false, landCount });
+  const lands = buildLands(exclude.size ? pool.filter((x) => !exclude.has(x.card.id)) : pool, ident, P, picks, { basics: opts.basics !== false, landCount });
   const landN = lands.nonbasic.reduce((a, l) => a + l.n, 0) + lands.basics.reduce((a, b) => a + b.n, 0);
 
   const warnings = [];
   if (missing) warnings.push(`Con tus cartas de ${ident.map((c) => ({ W: 'blanco', U: 'azul', B: 'negro', R: 'rojo', G: 'verde' })[c]).join(' y ') || 'estos colores'} faltan ${missing} cartas (sin contar tierras) para llegar a ${P.size}. Registra más cartas en tu colección o prueba otros colores.`);
+  if (wantCrea != null && st.creatures < wantCrea) warnings.push(`Pediste ${wantCrea} criaturas, pero con tus cartas de estos colores sólo encajan ${st.creatures}.`);
+  if (wantSpells != null && st.count - st.creatures < wantSpells) warnings.push(`Pediste ${wantSpells} hechizos (no criaturas), pero sólo encajan ${st.count - st.creatures}.`);
   for (const [r, q] of Object.entries(P.quota)) {
     const have = st.roles[r] || 0;
     if (have < q * 0.6 && r !== 'sweeper' && r !== 'counter' && ['removal', 'draw', 'ramp'].includes(r)) warnings.push(`Poca ${r === 'removal' ? 'eliminación' : r === 'draw' ? 'capacidad de robar cartas' : 'aceleración de maná'}: ${have} de ~${q} recomendadas.`);
@@ -533,6 +560,7 @@ export function buildDeck(pool, opts = {}) {
     format, style, colors: ident, template: (tpl || (format === 'commander' ? TEMPLATES.commander[0] : TEMPLATES['1v1'].find((t) => t.style === style))).id,
     commander: commander ? { card: commander.card, reason: opts.commander ? 'El comandante que elegiste' : 'Comandante elegido por lo bien que encaja con tu colección' } : null,
     power: pref.power, prefer: pref.tags, more: pref.more, avoid: pref.avoid,
+    split: wantCrea != null ? { creatures: wantCrea, spells: wantSpells } : null,
     spells: picks.sort((a, b) => (a.card.cmc || 0) - (b.card.cmc || 0) || a.card.name.localeCompare(b.card.name)).map((p) => ({ card: p.card, n: p.n, reason: p.fixed ? 'Ya estaba en el mazo' : reasonOf(p.card, p.why) })),
     lands: lands.nonbasic,
     basics: lands.basics,

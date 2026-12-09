@@ -113,14 +113,43 @@ function parseCommander(s, pool) {
   return best ? best.x : null;
 }
 
+// números escritos con letras («veinticuatro tierras») → cifras
+const UNITS = ['cero', 'un', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce', 'trece', 'catorce', 'quince', 'dieciseis', 'diecisiete', 'dieciocho', 'diecinueve',
+  'veinte', 'veintiun', 'veintidos', 'veintitres', 'veinticuatro', 'veinticinco', 'veintiseis', 'veintisiete', 'veintiocho', 'veintinueve'];
+const TENS = { treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90 };
+export function numbersToDigits(s) {
+  const unit = (w) => { const i = UNITS.indexOf(w.replace(/(uno|una)$/, 'un')); return i; };
+  s = s.replace(/\b(treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa) y (uno|una|un|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)\b/g, (m, t, u) => String(TENS[t] + unit(u)));
+  s = s.replace(/\b(treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento)\b/g, (m) => String(TENS[m] || 100));
+  return s.replace(/\b(\w+)\b(?= (cartas|tierras|criaturas|hechizos|no criaturas|bichos|conjuros|instantaneos)\b)/g, (m) => { const i = unit(m); return i > 0 ? String(i) : m; });
+}
+
+/** Cantidades pedidas: «de 40 cartas», «24 tierras», «20 criaturas y 16 hechizos». */
+function parseCounts(s, o) {
+  const num = (re) => { const m = re.exec(s); return m ? +m[1] : null; };
+  const size = num(/\b(\d{2,3}) cartas\b/) ?? num(/\bmazo de (\d{2,3})\b/);
+  const lands = num(/\b(\d{1,2}) tierras\b/);
+  const crea = num(/\b(\d{1,2}) (criaturas|bichos)\b/);
+  const spells = num(/\b(\d{1,2}) (hechizos|no criaturas|cartas que no sean criaturas)\b/);
+  if (size != null) o.size = size;
+  if (lands != null) o.lands = lands;
+  if (crea != null) o.creatures = crea;
+  if (spells != null) o.spells = spells;
+  // quitamos las cantidades para que «20 hechizos» no cuente como tema «hechizos»
+  return s.replace(/\b\d{1,3} (cartas que no sean criaturas|no criaturas|cartas|tierras|criaturas|bichos|hechizos)\b/g, ' ');
+}
+
 /** Interpreta un mensaje. Devuelve la intención y las opciones encontradas. */
 export function parseRequest(text, pool = []) {
-  const s = normalize(text);
-  const r = { text: s, intent: null, opts: {}, found: [] };
+  const full = numbersToDigits(normalize(text));
+  const r = { text: full, intent: null, opts: {}, found: [] };
   const o = r.opts;
+  const s = parseCounts(full, o);
+  if (o.size === 100) o.format = 'commander';
+  else if (o.size) o.format = '1v1';
   // formato
-  if (/\b(commander|edh|cedh|100 cartas|cien cartas|multijugador)\b/.test(s) || /\bcomandante\b/.test(s) && !/\bcomandantes\b/.test(s)) o.format = 'commander';
-  else if (/\b(duelo|1v1|1 ?(contra|vs) ?1|uno contra uno|60 cartas|sesenta cartas|estandar|standard|modern|pioneer)\b/.test(s)) o.format = '1v1';
+  if (/\b(commander|edh|cedh|multijugador)\b/.test(s) || /\bcomandante\b/.test(s) && !/\bcomandantes\b/.test(s)) o.format = 'commander';
+  else if (/\b(duelo|1v1|1 ?(contra|vs) ?1|uno contra uno|estandar|standard|modern|pioneer|limitado|sellado|draft)\b/.test(s)) o.format = '1v1';
   // estilo
   if (/\b(agresiv\w*|aggro|rapido|presion|beatdown|burn)\b/.test(s)) o.style = 'aggro';
   else if (/\b(control|controlar|defensiv\w*|lento)\b/.test(s)) o.style = 'control';
@@ -150,10 +179,12 @@ export function parseRequest(text, pool = []) {
   if (cmd) { o.commander = cmd.card.id; o.format = 'commander'; o.colors = undefined; }
 
   // intención
+  r.steps = /\b(una (a|por) una|carta (a|por) carta|de una en una|paso a paso|montarlo|montemoslo|vamos a montar\w*|ensenamel[oa]s?|muestramel[oa]s?|ir anadiendo|en persona|en fisico)\b/.test(s);
   const isQ = /\?/.test(text) || /^ (que|cual\w*|cuant\w*|tengo|dime|ensena\w*|lista\w*|muestra\w*|hay|puedo|quien) /.test(s);
   if (/^ (hola|buenas|hey|ey|saludos|buenos dias|buenas tardes)\b/.test(s) && s.trim().split(' ').length <= 4) r.intent = 'hello';
   else if (/\b(ayuda|que puedes hacer|que sabes hacer|como funcionas|como funciona|instrucciones)\b/.test(s)) r.intent = 'help';
   else if (/\b(guarda\w*|guardar|salva\w*|apunta\w*)\b/.test(s) && !/\bmazo (de|azul|rojo|negro|verde|blanco)/.test(s)) r.intent = 'save';
+  else if (r.steps && !Object.keys(o).length && !/\bmazo de\b/.test(s)) r.intent = 'steps';
   else if (/\b(otra version|otra opcion|otro distinto|otra distinta|dame otro|dame otra|hazme otro|hazme otra|otra vez|otro mas|otra mas|cambialo un poco|variante|alternativa)\b/.test(s)) r.intent = 'again';
   else if (/\b(nuevo|empieza de cero|desde cero|olvida\w*|reset\w*)\b/.test(s) && !Object.keys(o).length) r.intent = 'reset';
   else if (isQ && !/\b(hazme|haz|crea\w*|monta\w*|construye\w*|arma\w*|quiero un mazo|quiero uno)\b/.test(s)) r.intent = 'question';
@@ -179,7 +210,13 @@ export function chatDeckName(d) {
 /** Une las opciones nuevas con las de la conversación (para «más eliminación», «cámbialo a rojo»…). */
 export function mergeOpts(prev = {}, o = {}, s = '') {
   const n = { ...prev };
-  for (const k of ['format', 'style', 'template', 'power', 'basics', 'tribe']) if (o[k] !== undefined) n[k] = o[k];
+  for (const k of ['format', 'style', 'template', 'power', 'basics', 'tribe', 'size', 'lands', 'creatures', 'spells']) if (o[k] !== undefined) n[k] = o[k];
+  // cantidades: la que no se repite se vuelve a calcular
+  if (o.creatures != null && o.spells == null) delete n.spells;
+  if (o.spells != null && o.creatures == null) delete n.creatures;
+  if (o.size != null && o.lands == null && (o.creatures == null || o.spells == null)) delete n.lands;
+  if (o.lands != null && o.creatures == null && o.spells == null && n.creatures != null && n.spells != null) delete n.spells;
+  if (o.format === 'commander') { delete n.size; }
   if (o.format && o.format !== prev.format) { delete n.template; if (o.format === '1v1') delete n.commander; }
   if (o.commander) { n.commander = o.commander; delete n.colors; }
   if (o.colors) {
@@ -202,11 +239,12 @@ function keyCards(d, k = 6) {
 
 function deckReply(d, o) {
   const lines = [];
-  const fmt = d.format === 'commander' ? 'Commander (100 cartas)' : 'Duelo (60 cartas)';
+  const fmt = d.format === 'commander' ? 'Commander (100 cartas)' : `Duelo (${d.target} cartas)`;
   lines.push(`🃏 ${chatDeckName(d)} — ${colorsText(d.colors)} · ${fmt} · estilo ${STYLE_ES[d.style] || d.style}${d.power ? ' · 🔥 modo competitivo' : ''}`);
   if (d.commander) lines.push(`👑 Comandante: ${nameOf(d.commander.card)}.`);
   const landN = d.lands.reduce((a, l) => a + l.n, 0) + d.basics.reduce((a, b) => a + b.n, 0);
-  lines.push(`${d.total}/${d.target} cartas: ${d.total - landN - (d.commander ? 1 : 0)} hechizos y criaturas, ${landN} tierras. Coste medio ${d.stats.avgCmc}, ${d.stats.creatures} criaturas.`);
+  const nonl = d.total - landN - (d.commander ? 1 : 0);
+  lines.push(`${d.total}/${d.target} cartas: ${landN} tierras, ${d.stats.creatures} criaturas y ${nonl - d.stats.creatures} hechizos. Coste medio ${d.stats.avgCmc}.`);
   const how = [];
   if (d.power) how.push('he priorizado la eficiencia pura: interacción barata, robo, tutores y amenazas que valen lo que cuestan, quitando lo caro y flojo');
   if (d.more && d.more.length) how.push('más ' + d.more.map((r) => ROLE_NAME[r]).join(', '));
@@ -225,6 +263,7 @@ const HELP = [
   'Puedo montarte mazos con las cartas de tu colección, sin internet. Prueba a pedirme cosas como:',
   '• «Hazme un mazo azul y blanco, lo más guarro posible»',
   '• «Un Commander con fichas» o «Commander con Ezuri de comandante»',
+  '• «Un mazo blanco y negro de 40 cartas con 17 tierras, 15 criaturas y 8 hechizos» y luego «carta a carta» para montarlo en persona',
   '• «Agresivo rojo y verde» · «Control Dimir» · «Mono negro de zombis»',
   '• Después: «más eliminación», «sin contrahechizos», «cámbialo a rojo», «otra versión», «guárdalo»',
   '• Preguntas: «¿Qué comandantes tengo?», «¿Cuántas cartas rojas tengo?», «¿Qué cartas de robo tengo?», «¿Qué colores me recomiendas?»',
@@ -313,6 +352,9 @@ export function chatTurn(text, mem, pool) {
     case 'hello': return { lines: ['¡Hola! Soy tu asistente de mazos. ' + HELP[0], ...HELP.slice(1, 4)], chips: SUGGESTIONS.slice(0, 3) };
     case 'help': return { lines: HELP, chips: SUGGESTIONS };
     case 'reset': Object.assign(mem, newChat(mem.mode)); return { lines: ['Hecho, empezamos de cero. ¿Qué mazo quieres?'], chips: SUGGESTIONS.slice(0, 3) };
+    case 'steps':
+      if (!mem.deck) return { lines: ['Primero pídeme un mazo, por ejemplo: «Un mazo rojo y verde de 60 cartas con 24 tierras, 22 criaturas y 14 hechizos». Luego te lo enseño carta a carta.'] };
+      return { lines: ['Vamos allá: te enseño las cartas una a una. Búscala en tu colección, ponla en el mazo y pulsa «✔ La he puesto».'], steps: true, deck: mem.deck };
     case 'save':
       if (!mem.deck) return { lines: ['Aún no hemos hecho ningún mazo. Pídeme uno, por ejemplo: «Hazme un mazo rojo agresivo».'] };
       return { lines: [`Guardando «${chatDeckName(mem.deck)}» en tu biblioteca…`], save: true, deck: mem.deck };
@@ -334,19 +376,20 @@ export function chatTurn(text, mem, pool) {
   const o = { ...mem.opts };
   if (!o.format) o.format = mem.mode || (o.commander ? 'commander' : '1v1');
   const t0 = Date.now();
-  const d = buildDeck(pool, { format: o.format, colors: o.colors || [], style: o.style || 'auto', commander: o.commander || null, template: o.template, basics: o.basics !== false, seed: mem.seed, prefer: o.prefer, more: o.more, avoid: o.avoid, tribe: o.tribe, power: !!o.power });
+  const d = buildDeck(pool, { format: o.format, colors: o.colors || [], style: o.style || 'auto', commander: o.commander || null, template: o.template, basics: o.basics !== false, seed: mem.seed, prefer: o.prefer, more: o.more, avoid: o.avoid, tribe: o.tribe, power: !!o.power, size: o.size, lands: o.lands, creatures: o.creatures, spells: o.spells });
   d._ms = Date.now() - t0;
   mem.deck = d;
   mem.opts.format = d.format;
   const lines = deckReply(d, o);
   if (r.intent === 'again') lines.unshift(`Otra versión (nº ${mem.seed + 1}) con las mismas peticiones:`);
-  return { lines, deck: d, chips: ['Otra versión', 'Guárdalo', d.power ? 'Más eliminación' : 'Lo más guarro posible', d.format === 'commander' ? 'Más robo' : 'Más agresivo'] };
+  if (r.steps) lines.push('Te lo enseño ahora carta a carta para que lo montes en persona.');
+  return { lines, deck: d, steps: r.steps || undefined, chips: ['Carta a carta', 'Otra versión', 'Guárdalo', d.power ? 'Más eliminación' : 'Lo más guarro posible', d.format === 'commander' ? 'Más robo' : 'Más agresivo'] };
 }
 
 // «hazme uno con más robo» tras un mazo: se considera ajuste, no mazo nuevo
 function hasModsOnly(r) {
   const k = Object.keys(r.opts);
-  return !/\bmazo\b/.test(r.text) && k.length > 0 && k.every((x) => ['more', 'avoid', 'prefer', 'unprefer', 'power', 'basics', 'style'].includes(x));
+  return !/\bmazo\b/.test(r.text) && k.length > 0 && k.every((x) => ['more', 'avoid', 'prefer', 'unprefer', 'power', 'basics', 'style', 'lands', 'creatures', 'spells', 'size', 'format'].includes(x));
 }
 
 export const SUGGESTIONS = [
@@ -354,6 +397,7 @@ export const SUGGESTIONS = [
   '¿Qué comandantes tengo?',
   'Un Commander con fichas',
   'Más eliminación y sin contrahechizos',
+  'Un mazo rojo y verde de 60 cartas con 24 tierras, 22 criaturas y 14 hechizos, carta a carta',
   '¿Qué colores me recomiendas?',
   '¿Cuántas cartas rojas tengo?',
 ];

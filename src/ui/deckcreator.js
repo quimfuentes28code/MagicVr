@@ -147,6 +147,7 @@ export function openChat() {
     let res;
     try { res = chatTurn(text, chat.mem, myPool()); } catch (e) { console.error(e); res = { lines: ['Algo ha fallado al montar el mazo. Prueba a pedírmelo de otra forma.'] }; }
     Object.assign(wait, res, { wait: false });
+    if (res.steps && res.deck) { paint(); setTimeout(() => stepMode(res.deck, optsOf(res.deck), () => openChat(), chat.mem.seed), 700); return; }
     if (res.save && res.deck) {
       const deck = saveAuto(res.deck, chatDeckName(res.deck), false, true);
       wait.lines = [`💾 Guardado «${deck.name || chatDeckName(res.deck)}» en tu biblioteca.`];
@@ -156,7 +157,7 @@ export function openChat() {
     paint();
   };
   const fullView = (m) => {
-    const o = { format: m.deck.format, colors: m.deck.colors, style: m.deck.style, commander: m.deck.commander ? m.deck.commander.card.id : null, template: m.deck.template, prefer: m.deck.prefer, more: m.deck.more, avoid: m.deck.avoid, tribe: m.deck.tribe || undefined, power: m.deck.power };
+    const o = optsOf(m.deck);
     autoResult(o, m.deck, myPool(), chat.mem.seed, () => openChat());
   };
   const bubble = (m, i) => h('div', { class: `dc-msg ${m.who}${m.wait ? ' wait' : ''}` },
@@ -165,6 +166,7 @@ export function openChat() {
       h('span', { class: 'dc-pips' }, m.deck.colors.map((c) => pip(c))),
       h('span', { class: 'lib-count' + (m.deck.total === m.deck.target ? ' ok' : '') }, `${m.deck.total}/${m.deck.target}`),
       h('button', { class: 'act small primary', onClick: () => fullView(m) }, '📜 Ver mazo completo'),
+      h('button', { class: 'act small primary', onClick: () => stepMode(m.deck, optsOf(m.deck), () => openChat(), chat.mem.seed) }, '🃏 Carta a carta'),
       i === chat.log.length - 1 || m.deck === chat.mem.deck ? h('button', { class: 'act small', onClick: () => send('Guárdalo') }, '💾 Guardar') : null) : null,
     m.savedId ? h('div', { class: 'dc-msgdeck' }, h('button', { class: 'act small primary', onClick: () => L.deckScreen(m.savedId) }, '📖 Abrir el mazo'), h('button', { class: 'act small', onClick: () => openBuilder(m.savedId) }, '🛠 Ajustarlo a mano')) : null,
     m.cards && m.cards.length ? h('div', { class: 'dc-list dc-msgcards' }, m.cards.map((x) => cardRow(x.card, x.n, x.note))) : null);
@@ -183,6 +185,128 @@ export function openChat() {
       h('button', { class: 'act small', title: 'Empezar de cero', onClick: () => { chat = null; openChat(); } }, '🧹')));
   paint();
   setTimeout(() => input.focus(), 50);
+}
+
+/** Opciones con las que se hizo un mazo (para rehacerlo igual). */
+function optsOf(d) {
+  return {
+    format: d.format, colors: d.colors, style: d.style, commander: d.commander ? d.commander.card.id : null, template: d.template,
+    prefer: d.prefer, more: d.more, avoid: d.avoid, tribe: d.tribe || undefined, power: d.power,
+    size: d.format === 'commander' ? undefined : d.target, creatures: d.split ? d.split.creatures : undefined, spells: d.split ? d.split.spells : undefined,
+  };
+}
+
+/** Añade (o quita, con n negativo) copias de una carta a un mazo guardado. */
+function deckPut(deckId, card, n, asCommander = false) {
+  const lib = L.reload();
+  const deck = lib.decks.find((x) => x.id === deckId);
+  if (!deck) return;
+  const owned = Object.entries(lib.collection).find(([, e]) => e.id === card.id);
+  const e = owned ? owned[1] : L.entryOf(card);
+  const k = L.keyOf(e);
+  if (deck.cards[k]) deck.cards[k].n += n; else if (n > 0) deck.cards[k] = { ...e, n };
+  if (deck.cards[k] && deck.cards[k].n <= 0) { delete deck.cards[k]; if (deck.commander === k) deck.commander = null; }
+  else if (asCommander) deck.commander = k;
+  L.save();
+}
+
+// ------------------------------------------------------------------ montarlo carta a carta
+/**
+ * Enseña el mazo carta a carta para montarlo en persona: la buscas en tu
+ * colección, la pones en el mazo y la confirmas. Si no la encuentras, se
+ * rehace el resto del mazo con lo mejor que quede (siempre con tus cartas).
+ */
+function stepMode(d0, o, onBack, seed = 0, name = null) {
+  o = { ...o, colors: d0.colors, commander: d0.commander ? d0.commander.card.id : null, template: d0.template };
+  const deckName = name || chatDeckName(d0);
+  const deck = L.newDeck(deckName, d0.format);
+  { const lib = L.reload(); const dd = lib.decks.find((x) => x.id === deck.id); if (dd) { dd.template = d0.template; L.save(); } }
+  let d = d0;
+  const added = new Map(); // id -> { card, n }
+  const basicsAdded = {}; // nombre -> n
+  const exclude = new Set(o.exclude || []);
+  const history = [];
+  const landTarget = d0.landTarget;
+  const addedTotal = () => [...added.values()].reduce((a, x) => a + x.n, 0) + Object.values(basicsAdded).reduce((a, b) => a + b, 0);
+  const rebuild = () => {
+    const base = [...added.values()].filter((x) => !x.card.isLand && (!d.commander || x.card.id !== d.commander.card.id)).map((x) => ({ card: x.card, n: x.n }));
+    d = buildDeck(myPool(), { ...o, seed, exclude: [...exclude], lockLands: landTarget, base });
+  };
+  const queue = () => {
+    const items = [];
+    const need = (card, n) => n - ((added.get(card.id) || {}).n || 0);
+    if (d.commander) { const n = need(d.commander.card, 1); if (n > 0) items.push({ card: d.commander.card, n, reason: d.commander.reason, kind: 'commander' }); }
+    const sp = [...d.spells].sort((a, b) => (b.card.isCreature - a.card.isCreature) || (a.card.cmc || 0) - (b.card.cmc || 0));
+    for (const x of sp) { const n = need(x.card, x.n); if (n > 0) items.push({ card: x.card, n, reason: x.reason, kind: x.card.isCreature ? 'creature' : 'spell' }); }
+    for (const x of d.lands) { const n = need(x.card, x.n); if (n > 0) items.push({ card: x.card, n, reason: x.reason, kind: 'land' }); }
+    for (const b of d.basics) { const n = b.n - (basicsAdded[b.name] || 0); if (n > 0) items.push({ card: b.card || cardByName(b.name) || { id: b.name, name: b.name, isLand: true }, n, reason: 'Tierra básica', kind: 'basic', basic: b.name }); }
+    return items;
+  };
+  const KIND = { commander: '👑 Comandante', creature: '🐉 Criatura', spell: '✨ Hechizo', land: '🏔 Tierra', basic: '🏔 Tierra básica' };
+  const add = (it, n) => {
+    if (it.kind === 'basic') basicsAdded[it.basic] = (basicsAdded[it.basic] || 0) + n;
+    else { const cur = added.get(it.card.id); if (cur) cur.n += n; else added.set(it.card.id, { card: it.card, n }); }
+    deckPut(deck.id, it.card, n, it.kind === 'commander');
+    history.push({ it, n });
+  };
+  const undo = () => {
+    const h0 = history.pop();
+    if (!h0) return;
+    const { it, n } = h0;
+    if (h0.excluded) { exclude.delete(it.card.id); rebuild(); }
+    if (n) {
+      if (it.kind === 'basic') basicsAdded[it.basic] -= n;
+      else { const cur = added.get(it.card.id); cur.n -= n; if (cur.n <= 0) added.delete(it.card.id); }
+      deckPut(deck.id, it.card, -n);
+    }
+    paint();
+  };
+  const finish = () => {
+    const total = addedTotal();
+    screen('Mazo montado', onBack,
+      h('div', { class: 'dc-stepdone' },
+        h('h3', {}, total >= d.target ? '🎉 ¡Mazo completo!' : `Mazo guardado con ${total} cartas`),
+        h('p', {}, `«${deckName}» está guardado en tu biblioteca con ${total}/${d.target} cartas.`),
+        d.warnings.length ? h('div', { class: 'dc-warnings' }, d.warnings.map((w) => h('p', {}, '⚠ ' + w))) : null,
+        h('div', { class: 'row-btns' },
+          h('button', { class: 'gem small', onClick: () => L.deckScreen(deck.id) }, '📖 Abrir el mazo'),
+          h('button', { class: 'gem small bronze', onClick: () => openBuilder(deck.id) }, '🛠 Ajustarlo a mano'),
+          history.length ? h('button', { class: 'gem small bronze', onClick: undo }, '↶ Deshacer la última') : null)));
+  };
+  const paint = () => {
+    const items = queue();
+    if (!items.length) { finish(); return; }
+    const it = items[0];
+    const total = addedTotal();
+    const pct = Math.min(100, Math.round((total / d.target) * 100));
+    const img = it.card.image || null;
+    const btnAdd = h('button', { class: 'gem dc-stepok', onClick: () => { add(it, it.n); paint(); } }, it.kind === 'basic' ? `✔ Las he puesto (${it.n})` : it.n > 1 ? `✔ He puesto las ${it.n}` : '✔ La he puesto');
+    screen('Montar carta a carta', () => { if (!history.length || confirm('¿Salir? Lo que has puesto ya está guardado en tu biblioteca.')) onBack(); },
+      h('div', { class: 'dc-stepbar' },
+        h('div', { class: 'dc-progress' }, h('i', { style: { width: pct + '%' } })),
+        h('span', {}, `${total}/${d.target} cartas en el mazo · quedan ${items.reduce((a, x) => a + x.n, 0)}`)),
+      h('div', { class: 'dc-step' },
+        h('button', { class: 'dc-stepimg', onClick: () => it.card.oracle != null && sheet(cardInfo(it.card)) }, img ? h('img', { src: img, alt: nameOf(it.card) }) : h('div', { class: 'dc-noimg big' }, nameOf(it.card))),
+        h('div', { class: 'dc-stepinfo' },
+          h('span', { class: 'dc-kind' }, KIND[it.kind]),
+          h('h3', {}, nameOf(it.card)),
+          it.card.printedName && it.card.printedName !== it.card.name ? h('small', { class: 'muted' }, it.card.name) : null,
+          h('p', { class: 'dc-take' }, it.n > 1 ? `Coge ${it.n} copias` : 'Coge 1 copia'),
+          h('p', { class: 'dc-why' }, it.reason),
+          h('div', { class: 'dc-stepbtns' },
+            btnAdd,
+            it.n > 1 && it.kind !== 'basic' ? h('button', { class: 'act', onClick: () => {
+              add(it, 1); exclude.add(it.card.id); history[history.length - 1].excluded = true; rebuild(); paint();
+            } }, 'Sólo encuentro 1') : null,
+            it.kind !== 'basic' ? h('button', { class: 'act', onClick: () => {
+              if (it.kind === 'commander') { toast('El comandante es la base del mazo: si no lo tienes, vuelve y elige otro.', 'warn'); return; }
+              exclude.add(it.card.id); history.push({ it, n: 0, excluded: true }); rebuild(); toast('Busco otra carta que encaje en su lugar…', 'info'); paint();
+            } }, '✖ No la tengo a mano') : null,
+            history.length ? h('button', { class: 'act', onClick: undo }, '↶ Atrás') : null,
+            h('button', { class: 'act', onClick: finish }, '⏹ Terminar aquí')))));
+    btnAdd.focus();
+  };
+  paint();
 }
 
 // ------------------------------------------------------------------ hacerlo solo
@@ -300,6 +424,7 @@ function autoResult(o, d, pool, seed, onBack = null) {
     h('div', { class: 'lib-actions' },
       h('button', { class: 'gem small', onClick: () => saveAuto(d, nameInput.value.trim() || title, false) }, '💾 Guardar mazo'),
       h('button', { class: 'gem small bronze', onClick: () => runAuto(o, seed + 1, onBack) }, '🎲 Otra versión'),
+      h('button', { class: 'gem small', onClick: () => stepMode(d, o, () => autoResult(o, d, pool, seed, onBack), seed, nameInput.value.trim() || title) }, '🃏 Montarlo carta a carta'),
       h('button', { class: 'gem small bronze', onClick: () => saveAuto(d, nameInput.value.trim() || title, true) }, '🛠 Guardar y ajustar a mano'),
       onBack ? h('button', { class: 'gem small bronze', onClick: onBack }, '💬 Volver al asistente') : h('button', { class: 'gem small bronze', onClick: () => autoSetup(o) }, '⚙ Cambiar opciones')),
     d.commander ? [h('h3', { class: 'lib-group' }, 'Comandante'), cardRow(d.commander.card, 1, d.commander.reason)] : null,

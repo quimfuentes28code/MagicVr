@@ -9,7 +9,7 @@ import { h, clear, sheet, toast, manaColor } from './dom.js';
 import { icon } from './icons.js';
 import { cardInfo } from './cardview.js';
 import { cardDbReady, loadCardDb, cardByName } from '../carddb.js';
-import { buildDeck, suggestCards, deckAdvice, poolFrom, playable, STYLES, THEME_ES, COLORS, BASICS, tribeEs } from '../deckbuilder.js';
+import { buildDeck, suggestCards, deckAdvice, poolFrom, playable, THEME_ES, COLORS, BASICS, tribeEs, TEMPLATES, templateById, collectionReport, templateCoverage, canBeCommander, TYPE_ES, FUNC_ES } from '../deckbuilder.js';
 import { libApi as L } from './library.js';
 
 const COLOR_ES = { W: 'blanco', U: 'azul', B: 'negro', R: 'rojo', G: 'verde' };
@@ -39,42 +39,107 @@ function screen(title, onBack, ...kids) {
 }
 
 // ------------------------------------------------------------------ portada
+const MODE_KEY = 'mtgvr-creator-mode';
+const MODES = {
+  '1v1': { icon: '⚔️', name: 'Duelo', rules: '1 contra 1 · 60 cartas · hasta 4 copias de cada carta (las tierras básicas, sin límite) · 20 vidas' },
+  commander: { icon: '👑', name: 'Commander', rules: 'Multijugador · 100 cartas contando el comandante · 1 sola copia de cada carta · tu comandante es una criatura legendaria y sus colores marcan los de todo el mazo · 40 vidas' },
+};
+let mode = null;
+try { mode = localStorage.getItem(MODE_KEY); } catch { /* */ }
+const setMode = (m) => { mode = m; try { if (m) localStorage.setItem(MODE_KEY, m); else localStorage.removeItem(MODE_KEY); } catch { /* */ } };
+
+/** Lista de cartas en una ventana (al tocar una categoría del informe). */
+function listSheet(title, items, extra = null) {
+  sheet(h('div', {}, h('h3', {}, `${title} (${items.length})`), extra,
+    h('div', { class: 'dc-list' }, items.map((x) => cardRow(x.card, x.owned, x.note || x.card.typeLine)))));
+}
+
 export function creatorView() {
-  const lib = L.lib;
-  const n = Object.values(lib.collection).reduce((a, e) => a + e.n, 0);
-  const box = h('div', { class: 'deck-view parchment dc-view' },
-    h('p', { class: 'dc-intro' }, 'Crea mazos con las cartas que tienes registradas en tu colección. ',
-      h('b', {}, 'Las mejores'), ' no son las más caras ni las de más maná, sino las que mejor encajan: el papel que cumplen (eliminar, robar, acelerar…), lo eficientes que son por su coste, la curva de maná y las sinergias entre ellas.'),
-    h('div', { class: 'dc-options' },
-      h('button', { class: 'dc-option', onClick: () => autoSetup() },
-        h('span', { class: 'dc-ico' }, '✨'), h('b', {}, 'Hacer el mazo solo'),
-        h('span', {}, 'Eliges formato, colores y estilo (o lo dejas en automático) y te monta el mazo entero explicando por qué entra cada carta.')),
-      h('button', { class: 'dc-option', onClick: () => newBuilderDialog() },
-        h('span', { class: 'dc-ico' }, '🛠'), h('b', {}, 'Construirlo yo'),
-        h('span', {}, 'Ve añadiendo cartas de tu colección con estadísticas en directo, sugerencias de lo que mejor encaja y un botón para completar lo que falte.'))),
-    n < 30 ? h('p', { class: 'muted dc-warn' }, `Tienes ${n} cartas en tu colección. Para un mazo de 60 conviene tener bastantes más: escanéalas en «Mi colección».`) : h('p', { class: 'muted' }, `Tu colección: ${n} cartas.`));
+  const box = h('div', { class: 'deck-view parchment dc-view' });
+  if (!mode || !MODES[mode]) {
+    // 1. ¿para qué modo de juego?
+    box.append(
+      h('h3', { class: 'lib-group' }, '¿Para qué modo de juego es el mazo?'),
+      h('div', { class: 'dc-options' }, Object.entries(MODES).map(([k, m]) => h('button', { class: 'dc-option dc-mode', onClick: () => { setMode(k); L.home('creator'); } },
+        h('span', { class: 'dc-ico' }, m.icon), h('b', {}, m.name), h('span', {}, m.rules)))),
+      h('p', { class: 'muted' }, 'Elige el modo y te enseño qué cartas de tu colección puedes usar en él y las estructuras de mazo recomendadas.'));
+    return box;
+  }
+  const M = MODES[mode];
+  box.append(h('p', { class: 'muted' }, 'Analizando tu colección…'));
+  (async () => {
+    if (!(await ready())) { clear(box).append(h('p', { class: 'warn' }, 'No se pudo cargar la base de cartas.')); return; }
+    const pool = myPool();
+    const rep = collectionReport(pool, mode);
+    const tpls = TEMPLATES[mode];
+    const chip = (label, items, title) => h('button', { class: 'dc-chip big' + (items.length ? '' : ' none'), disabled: !items.length, onClick: () => listSheet(title || label, items) }, `${label} · ${items.length}`);
+    const colList = (mode === 'commander' ? 'Colores de tus cartas' : 'Cartas por color');
+    clear(box).append(
+      h('div', { class: 'dc-modebar' },
+        h('span', { class: 'dc-modebadge' }, `${M.icon} Modo: ${M.name}`),
+        h('span', { class: 'muted dc-rules' }, M.rules),
+        h('button', { class: 'act small', onClick: () => { setMode(null); L.home('creator'); } }, 'Cambiar de modo')),
+      h('h3', { class: 'lib-group' }, `Tu colección para ${M.name}: ${rep.total} cartas utilizables (${rep.distinct} distintas)`),
+      // comandantes
+      mode === 'commander' ? [
+        h('h4', { class: 'dc-sub' }, `👑 Pueden ser tu comandante (${rep.commanders.length})`),
+        rep.commanders.length ? h('div', { class: 'dc-list' }, rep.commanders.map((x) => h('div', { class: 'dc-row dc-cmdrow' },
+          small(x.card.image) ? h('img', { src: small(x.card.image), alt: '', loading: 'lazy' }) : h('span', { class: 'dc-noimg' }),
+          h('span', { class: 'dc-row-txt' }, h('b', {}, nameOf(x.card)),
+            h('small', {}, h('span', { class: 'dc-pips' }, (x.ident.length ? x.ident : ['C']).map((c) => (c === 'C' ? h('span', { class: 'dc-pip on', style: { '--c': '#b9b4ad' } }) : pip(c)))), ` · ${x.fit} cartas tuyas encajan en sus colores`)),
+          h('button', { class: 'act small primary', onClick: () => autoSetup({ format: 'commander', commander: x.card.id }) }, '✨ Mazo')))) : h('p', { class: 'muted' }, 'No tienes ninguna criatura legendaria registrada: hace falta una para ser comandante. Escanéalas en «Mi colección».'),
+      ] : null,
+      h('h4', { class: 'dc-sub' }, 'Por tipo de carta'),
+      h('div', { class: 'dc-chips' }, TYPE_ES.map(([k, label]) => chip(label, rep.byType[k]))),
+      h('h4', { class: 'dc-sub' }, 'Por función en el mazo'),
+      h('div', { class: 'dc-chips' }, FUNC_ES.map(([k, label]) => chip(label, rep.byFunc[k]))),
+      h('h4', { class: 'dc-sub' }, colList),
+      h('div', { class: 'dc-chips' }, ['W', 'U', 'B', 'R', 'G'].map((c) => h('span', { class: 'dc-chip big' }, pip(c), ` ${COLOR_NAME[c]} · ${rep.byColor[c]}`)), h('span', { class: 'dc-chip big' }, `Incoloras · ${rep.byColor.C}`)),
+      // estructuras
+      h('h3', { class: 'lib-group' }, 'Estructuras de mazo recomendadas'),
+      h('p', { class: 'muted set-note' }, 'Son estructuras que usa la comunidad. Se organizan por función (tierras, aceleración, robo, eliminación…), porque el número de criaturas, artefactos, etc. depende de cada mazo. Debajo ves cuántas cartas de cada función tienes ya en tu colección.'),
+      h('div', { class: 'dc-tpls' }, tpls.map((t) => {
+        const cov = templateCoverage(t, rep.distinct ? pool.filter((x) => playable(x.card, mode)).map((x) => ({ card: x.card, n: Math.min(x.owned, mode === 'commander' ? 1 : 4) })) : []);
+        return h('div', { class: 'dc-tpl' },
+          h('b', { class: 'dc-tpl-name' }, t.name),
+          h('p', {}, t.origin),
+          h('table', { class: 'dc-tpl-rows' }, h('tbody', {},
+            mode === 'commander' ? h('tr', {}, h('td', {}, 'Comandante'), h('td', {}, '1'), h('td', {}, rep.commanders.length ? '✔' : '✖')) : null,
+            cov.map((r) => h('tr', { class: r.key === 'lands' || r.key === 'plan' || r.key === 'spells' ? '' : r.have >= r.n ? 'ok' : 'low' },
+              h('td', {}, r.label), h('td', {}, `${r.n}`, h('small', {}, ` (${r.range})`)),
+              h('td', {}, ['lands', 'plan', 'spells'].includes(r.key) ? (r.key === 'lands' ? `tienes ${r.have} no básicas` : '') : `tienes ${r.have}`))))),
+          h('small', { class: 'muted' }, 'Fuentes: ' + t.sources),
+          h('div', { class: 'row-btns' },
+            h('button', { class: 'act primary', onClick: () => autoSetup({ format: mode, template: t.id }) }, '✨ Hacer el mazo solo'),
+            h('button', { class: 'act', onClick: () => newBuilderDialog(mode, t.id) }, '🛠 Construirlo yo')));
+      })));
+  })();
   return box;
 }
 
 // ------------------------------------------------------------------ hacerlo solo
 function autoSetup(prev = {}) {
-  const o = { format: '1v1', colors: [], style: 'auto', commander: null, basics: true, ...prev };
+  const fmt = prev.format || mode || '1v1';
+  const o = { format: fmt, colors: [], commander: null, basics: true, template: (TEMPLATES[fmt][fmt === 'commander' ? 0 : 1] || {}).id, ...prev };
+  if (fmt !== 'commander' && !prev.template) o.template = 'auto';
   const body = h('div', {});
   const paint = async () => {
     if (!(await ready(() => clear(body).append(h('p', { class: 'muted' }, 'Abriendo el grimorio de cartas…'))))) { clear(body).append(h('p', { class: 'warn' }, 'No se pudo cargar la base de cartas.')); return; }
     const pool = myPool();
-    const legends = pool.filter((x) => x.card.isLegendary && x.card.isCreature && playable(x.card, 'commander'));
+    const legends = pool.filter((x) => canBeCommander(x.card));
+    const M = MODES[o.format];
+    const tplOpts = Object.fromEntries([...(o.format === '1v1' ? [['auto', 'Automático']] : []), ...TEMPLATES[o.format].map((t) => [t.id, t.name])]);
     const seg = (opts, cur, set) => h('div', { class: 'seg' }, Object.entries(opts).map(([k, l]) => h('button', { class: 'sigil-opt' + (cur === k ? ' on' : ''), onClick: () => { set(k); paint(); } }, l)));
+    const tpl = templateById(o.format, o.template);
     clear(body).append(
-      h('div', { class: 'field-label' }, 'Formato'),
-      seg({ '1v1': 'Duelo (60 cartas)', commander: 'Commander (100 cartas)' }, o.format, (v) => { o.format = v; }),
+      h('div', { class: 'dc-modebar' }, h('span', { class: 'dc-modebadge' }, `${M.icon} Modo: ${M.name}`), h('span', { class: 'muted dc-rules' }, M.rules)),
       o.format === 'commander' ? [
         h('div', { class: 'field-label' }, 'Comandante'),
         legends.length ? h('div', { class: 'dc-legends' },
           h('button', { class: 'sigil-opt' + (!o.commander ? ' on' : ''), onClick: () => { o.commander = null; paint(); } }, '✨ El que mejor encaje'),
           legends.map((x) => h('button', { class: 'sigil-opt dc-legend' + (o.commander === x.card.id ? ' on' : ''), onClick: () => { o.commander = x.card.id; paint(); } },
             small(x.card.image) ? h('img', { src: small(x.card.image), alt: '' }) : null, nameOf(x.card))))
-          : h('p', { class: 'muted' }, 'No tienes criaturas legendarias en tu colección: hace falta una para ser comandante.'),
+          : h('p', { class: 'warn' }, 'No tienes criaturas legendarias en tu colección: hace falta una para ser comandante.'),
       ] : [
         h('div', { class: 'field-label' }, 'Colores'),
         h('div', { class: 'dc-colors' },
@@ -84,14 +149,14 @@ function autoSetup(prev = {}) {
             paint();
           }))),
       ],
-      h('div', { class: 'field-label' }, 'Estilo'),
-      seg(STYLES, o.style, (v) => { o.style = v; }),
-      h('p', { class: 'muted set-note' }, { auto: 'Según las cartas que tengas.', aggro: 'Muchas criaturas baratas para atacar desde el principio.', midrange: 'Criaturas sólidas con eliminación y algo de robo.', control: 'Eliminación, robo y contrahechizos; ganas al final con pocas amenazas.' }[o.style]),
+      h('div', { class: 'field-label' }, 'Estructura del mazo'),
+      seg(tplOpts, o.template, (v) => { o.template = v; }),
+      h('p', { class: 'muted set-note' }, tpl ? `${tpl.origin} ${tpl.rows.map((r) => `${r.label}: ${r.n}`).join(' · ')}.` : 'Elige la estructura según las cartas que tengas (agresivo, equilibrado o control).'),
       h('label', { class: 'toggle' }, h('input', { type: 'checkbox', checked: o.basics, onChange: (e) => { o.basics = e.target.checked; } }), 'Usar tierras básicas aunque no estén en mi colección (las de tu caja)'),
-      h('button', { class: 'gem wide', style: { marginTop: '10px' }, disabled: !pool.length, onClick: () => runAuto(o) }, '✨ Crear mazo'),
+      h('button', { class: 'gem wide', style: { marginTop: '10px' }, disabled: !pool.length || (o.format === 'commander' && !legends.length), onClick: () => runAuto({ ...o, template: o.template === 'auto' ? null : o.template }) }, '✨ Crear mazo'),
       !pool.length ? h('p', { class: 'warn' }, 'Tu colección está vacía: escanea tus cartas en «Mi colección».') : null);
   };
-  screen('Hacer el mazo solo', () => L.home('creator'), body);
+  screen(`Hacer el mazo solo · ${MODES[o.format].name}`, () => L.home('creator'), body);
   paint();
 }
 
@@ -121,6 +186,19 @@ function rolesLine(roles) {
   return h('div', { class: 'dc-roles' }, Object.entries(ROLE_LABEL).filter(([k]) => roles[k]).map(([k, l]) => h('span', { class: 'dc-chip' }, `${l} ${roles[k]}`)));
 }
 
+/** Tabla «estructura → lo que lleva el mazo». */
+function structureTable(t, list, withCmd = false) {
+  const cov = templateCoverage(t, list);
+  return h('div', { class: 'dc-structure' },
+    h('b', {}, `Estructura: ${t.name}`),
+    h('table', { class: 'dc-tpl-rows' }, h('tbody', {},
+      withCmd ? h('tr', { class: 'ok' }, h('td', {}, 'Comandante'), h('td', {}, '1'), h('td', {}, '1 ✔')) : null,
+      cov.map((r) => {
+        const ok = r.key === 'plan' || r.key === 'spells' ? r.have >= r.n : r.key === 'lands' ? Math.abs(r.have - r.n) <= 1 : r.have >= r.n;
+        return h('tr', { class: ok ? 'ok' : 'low' }, h('td', {}, r.label), h('td', {}, `${r.n}`, h('small', {}, ` (${r.range})`)), h('td', {}, `${r.have} ${ok ? '✔' : ''}`));
+      }))));
+}
+
 function cardRow(card, n, reason, onClick) {
   return h('button', { class: 'dc-row', onClick: onClick || (() => sheet(cardInfo(card))) },
     small(card.image) ? h('img', { src: small(card.image), alt: '', loading: 'lazy' }) : h('span', { class: 'dc-noimg' }),
@@ -147,7 +225,9 @@ function autoResult(o, d, pool, seed) {
       d.tribe ? ` con sinergia de ${tribeEs(d.tribe)}` : '',
       d.themes.length ? ` · temas: ${d.themes.slice(0, 3).map((t) => THEME_ES[t]).join(', ')}` : '',
       ` · coste medio ${d.stats.avgCmc} · ${d.stats.creatures} criaturas · ${landsN} tierras`),
+    h('div', { class: 'dc-modebar' }, h('span', { class: 'dc-modebadge' }, `${MODES[d.format].icon} Modo: ${MODES[d.format].name}`), h('span', { class: 'muted dc-rules' }, MODES[d.format].rules)),
     h('div', { class: 'dc-stats' }, curveChart(d.stats.curve), rolesLine(d.stats.roles)),
+    templateById(d.format, d.template) ? structureTable(templateById(d.format, d.template), [...d.spells, ...d.lands, ...basicCards].map((x) => ({ card: x.card, n: x.n })), !!d.commander) : null,
     d.warnings.length ? h('div', { class: 'dc-warnings' }, d.warnings.map((w) => h('p', {}, '⚠ ' + w))) : null,
     h('div', { class: 'lib-actions' },
       h('button', { class: 'gem small', onClick: () => saveAuto(d, nameInput.value.trim() || title, false) }, '💾 Guardar mazo'),
@@ -169,6 +249,7 @@ function autoResult(o, d, pool, seed) {
 function saveAuto(d, name, thenEdit) {
   const lib = L.reload();
   const deck = L.newDeck(name, d.format);
+  deck.template = d.template;
   const entryFor = (card) => {
     const owned = Object.entries(lib.collection).find(([, e]) => e.id === card.id);
     return owned ? owned[1] : L.entryOf(card);
@@ -189,20 +270,26 @@ function saveAuto(d, name, thenEdit) {
 }
 
 // ------------------------------------------------------------------ construirlo yo
-function newBuilderDialog() {
-  let format = '1v1';
+function newBuilderDialog(fmt = mode || '1v1', template = null) {
+  let format = fmt;
+  let tpl = template || TEMPLATES[format][format === 'commander' ? 0 : 1].id;
   const name = h('input', { class: 'field-input', placeholder: 'Nombre del mazo', maxLength: 40, value: `Mazo ${L.lib.decks.length + 1}` });
-  const segs = h('div', { class: 'seg' });
+  const segs = h('div', {});
   const paint = () => clear(segs).append(
-    h('button', { class: 'sigil-opt' + (format === '1v1' ? ' on' : ''), onClick: () => { format = '1v1'; paint(); } }, icon('swords'), 'Duelo (60)'),
-    h('button', { class: 'sigil-opt' + (format === 'commander' ? ' on' : ''), onClick: () => { format = 'commander'; paint(); } }, icon('crown'), 'Commander (100)'));
+    h('div', { class: 'seg' },
+      h('button', { class: 'sigil-opt' + (format === '1v1' ? ' on' : ''), onClick: () => { format = '1v1'; tpl = TEMPLATES['1v1'][1].id; paint(); } }, icon('swords'), 'Duelo (60)'),
+      h('button', { class: 'sigil-opt' + (format === 'commander' ? ' on' : ''), onClick: () => { format = 'commander'; tpl = TEMPLATES.commander[0].id; paint(); } }, icon('crown'), 'Commander (100)')),
+    h('p', { class: 'muted set-note' }, MODES[format].rules),
+    h('label', { class: 'field-label', style: { marginTop: '8px', display: 'block' } }, 'Estructura'),
+    h('div', { class: 'seg' }, TEMPLATES[format].map((t) => h('button', { class: 'sigil-opt' + (tpl === t.id ? ' on' : ''), onClick: () => { tpl = t.id; paint(); } }, t.name))),
+    h('p', { class: 'muted set-note' }, templateById(format, tpl).rows.map((r) => `${r.label}: ${r.n}`).join(' · ')));
   paint();
   const close = sheet(h('div', {},
     h('h3', {}, 'Construir un mazo'),
     h('label', { class: 'field-label' }, 'Nombre'), name,
-    h('label', { class: 'field-label', style: { marginTop: '10px', display: 'block' } }, 'Formato'), segs,
+    h('label', { class: 'field-label', style: { marginTop: '10px', display: 'block' } }, 'Modo de juego'), segs,
     h('div', { class: 'actions', style: { marginTop: '14px' } },
-      h('button', { class: 'act primary', onClick: () => { const d = L.newDeck(name.value.trim() || 'Mazo nuevo', format); close(); openBuilder(d.id); } }, 'Empezar'))));
+      h('button', { class: 'act primary', onClick: () => { const d = L.newDeck(name.value.trim() || 'Mazo nuevo', format); d.template = tpl; L.save(); close(); openBuilder(d.id); } }, 'Empezar'))));
   setTimeout(() => name.select(), 80);
 }
 
@@ -228,7 +315,7 @@ export async function openBuilder(deckId) {
     const inDeck = new Map();
     for (const c of current) inDeck.set(c.card.id, (inDeck.get(c.card.id) || 0) + c.n);
     const advice = deckAdvice(current.map((c) => ({ card: c.card, n: c.n })), fmt);
-    const sug = suggestCards(pool, current.filter((c) => c.k !== deck.commander).map((c) => ({ card: c.card, n: c.n })), { format: fmt, commanderCard: cmdCard, colors: f.colors }, 12);
+    const sug = suggestCards(pool, current.filter((c) => c.k !== deck.commander).map((c) => ({ card: c.card, n: c.n })), { format: fmt, commanderCard: cmdCard, colors: f.colors, template: deck.template }, 12);
     const sugRank = new Map(sug.map((s, i) => [s.card.id, { i, reason: s.reason, score: s.score }]));
     const total = advice.stats.count;
 
@@ -286,7 +373,7 @@ export async function openBuilder(deckId) {
         h('button', { class: 'act small', onClick: () => { const x = pool.find((p) => p.card.id === c.card.id); if (x) addOne(x); else changeN(c.k, 1); } }, '+')));
     const complete = () => {
       const base = current.filter((c) => c.k !== deck.commander).map((c) => ({ card: c.card, n: c.n }));
-      const d = buildDeck(pool, { format: fmt, commander: cmdCard ? cmdCard.id : null, colors: f.colors.length ? f.colors : undefined, base });
+      const d = buildDeck(pool, { format: fmt, commander: cmdCard ? cmdCard.id : null, colors: f.colors.length ? f.colors : undefined, base, template: tplB.id });
       let added = 0;
       const lib2 = L.lib;
       const put = (card, n) => {
@@ -307,10 +394,14 @@ export async function openBuilder(deckId) {
       toast(added ? `Añadidas ${added} cartas que encajan con tu mazo.` : 'No hay más cartas de tu colección que encajen.', 'info', 4000);
       render();
     };
+    const tplB = templateById(fmt, deck.template) || TEMPLATES[fmt][fmt === 'commander' ? 0 : 1];
     const deckPanel = h('div', { class: 'dc-deck' },
       h('div', { class: 'lib-head' },
         h('b', { class: 'dc-deckttl' }, deck.name),
+        h('span', { class: 'dc-modebadge small' }, `${MODES[fmt].icon} ${MODES[fmt].name}`),
         h('span', { class: 'lib-count' + (total === size ? ' ok' : '') }, `${total}/${size}`)),
+      structureTable(tplB, current.filter((c) => c.k !== deck.commander).map((c) => ({ card: c.card, n: c.n })), fmt === 'commander' && !!cmdCard),
+      h('div', { class: 'seg dc-tplseg' }, TEMPLATES[fmt].map((t) => h('button', { class: 'sigil-opt' + (tplB.id === t.id ? ' on' : ''), onClick: () => { deck.template = t.id; L.save(); render(); } }, t.name))),
       curveChart(advice.stats.curve),
       rolesLine(advice.stats.roles),
       advice.tips.length ? h('div', { class: 'dc-warnings' }, advice.tips.slice(0, 3).map((t) => h('p', {}, '💡 ' + t))) : null,

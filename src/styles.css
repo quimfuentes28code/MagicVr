@@ -1515,3 +1515,30 @@ span.dc-pip { opacity: 1; width: 18px; height: 18px; cursor: default; }
   .dc-curve { height: 56px; }
 }
 @media (max-aspect-ratio: 1/1) { .dc-split { grid-template-columns: 1fr; grid-template-rows: 1.2fr 1fr; } }
+/* creador: modo, informe de colección y estructuras */
+.dc-modebar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; padding: 6px 10px; border-radius: 10px; background: rgba(90, 26, 18, .1); border: 1px solid rgba(138, 106, 48, .5); }
+.dc-modebadge { font-family: var(--ui); font-size: 16px; color: #fff1c8; padding: 3px 12px; border-radius: 12px; background: linear-gradient(180deg, #8c1f17, #4a0b07); border: 1.5px solid #e2b14e; white-space: nowrap; }
+.dc-modebadge.small { font-size: 12px; padding: 1px 8px; }
+.dc-rules { flex: 1; min-width: 200px; font-size: 13.5px; }
+.dc-mode b { font-size: 22px; }
+.dc-sub { font-family: var(--ui); font-weight: 400; font-size: 15px; color: #5a1a12; margin: 12px 0 6px; }
+.dc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.dc-chip.big { font-size: 14px; padding: 4px 12px; border-radius: 12px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.dc-chip.big .dc-pip { width: 14px; height: 14px; }
+.dc-chip.none { opacity: .45; cursor: default; }
+.dc-cmdrow { cursor: default; }
+.dc-cmdrow .act { flex: none; }
+.dc-tpls { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+.dc-tpl { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 250, 235, .55); border: 1.5px solid #a8781f; }
+.dc-tpl-name { font-family: var(--ui); font-weight: 400; font-size: 18px; color: #5a1a12; }
+.dc-tpl p { font-size: 14px; margin: 0 !important; }
+.dc-tpl-rows { width: 100%; border-collapse: collapse; font-size: 14px; }
+.dc-tpl-rows td { padding: 3px 6px; border-bottom: 1px solid rgba(138, 106, 48, .3); }
+.dc-tpl-rows td:nth-child(2) { font-family: var(--ui); white-space: nowrap; text-align: center; }
+.dc-tpl-rows td:nth-child(2) small { font-family: var(--serif); color: #7a5a2a; }
+.dc-tpl-rows td:nth-child(3) { text-align: right; white-space: nowrap; color: #5a3a12; }
+.dc-tpl-rows tr.ok td:nth-child(3) { color: #1d6b2c; font-weight: 700; }
+.dc-tpl-rows tr.low td:nth-child(3) { color: #9a3412; font-weight: 700; }
+.dc-structure { margin: 6px 0; padding: 6px 10px; border-radius: 10px; background: rgba(255, 250, 235, .5); border: 1px solid rgba(138, 106, 48, .5); }
+.dc-structure > b { font-family: var(--ui); font-weight: 400; font-size: 15px; color: #5a1a12; }
+.dc-tplseg .sigil-opt { flex: none; min-width: 0; padding: 3px 10px; font-size: 13px; }

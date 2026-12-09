@@ -1,0 +1,108 @@
+// Precios de las cartas: el precio de tendencia de Cardmarket (en euros) que
+// publica Scryfall para cada impresión, actualizado una vez al día. Cardmarket
+// no ofrece una API pública abierta, así que este es el dato fiable más
+// reciente que se puede leer desde la app. Se guarda en caché unas horas.
+
+const API = 'https://api.scryfall.com';
+const LS_KEY = 'mtgvr-prices-v1';
+const TTL = 12 * 3600 * 1000;
+const cache = new Map(); // scryfallId -> { t, p }
+try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem(LS_KEY) || '{}'))) if (Date.now() - v.t < TTL) cache.set(k, v); } catch { /* */ }
+let saveT = null;
+const persist = () => {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => { try { localStorage.setItem(LS_KEY, JSON.stringify(Object.fromEntries([...cache.entries()].slice(-3000)))); } catch { /* */ } }, 400);
+};
+
+let last = 0;
+async function call(path, init) {
+  const wait = Math.max(0, last + 110 - Date.now()); // Scryfall pide < 10 peticiones/s
+  last = Date.now() + wait;
+  if (wait) await new Promise((r) => setTimeout(r, wait));
+  const res = await fetch(API + path, { ...init, headers: { Accept: 'application/json', ...(init && init.body ? { 'Content-Type': 'application/json' } : {}) } });
+  if (!res.ok) { const e = new Error('scryfall ' + res.status); e.status = res.status; throw e; }
+  return res.json();
+}
+
+/** Identificador de la impresión (sale de la URL de la imagen de Scryfall). */
+export function printIdOf(x) {
+  if (!x) return null;
+  const m = /\/front\/[0-9a-f]\/[0-9a-f]\/([0-9a-f-]{36})\.jpg/.exec(x.image || '') || /\/front\/[0-9a-f]\/[0-9a-f]\/([0-9a-f-]{36})\.jpg/.exec(x.imageEn || '');
+  return m ? m[1] : null;
+}
+
+const num = (v) => (v == null || v === '' ? null : +v);
+function priceOf(c) {
+  const p = c.prices || {};
+  return {
+    eur: num(p.eur), eurFoil: num(p.eur_foil), usd: num(p.usd), usdFoil: num(p.usd_foil),
+    url: (c.purchase_uris && c.purchase_uris.cardmarket) || null, set: c.set_name || c.set, lang: c.lang,
+  };
+}
+const hasPrice = (p) => p && (p.eur != null || p.eurFoil != null || p.usd != null);
+
+const pending = new Map();
+/** Precio de una carta o entrada de la biblioteca. Devuelve null si no se puede saber. */
+export function getPrice(x) {
+  const id = printIdOf(x);
+  const key = id || 'name:' + (x && x.name);
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.t < TTL) return Promise.resolve(hit.p);
+  if (pending.has(key)) return pending.get(key);
+  const job = (async () => {
+    let p = null;
+    try {
+      let c = id ? await call(`/cards/${id}`) : await call(`/cards/named?exact=${encodeURIComponent(x.name)}`);
+      p = priceOf(c);
+      // las impresiones en español no suelen tener precio propio: se usa la misma edición en inglés
+      if (!hasPrice(p) && c.lang !== 'en') { try { c = await call(`/cards/${c.set}/${encodeURIComponent(c.collector_number)}/en`); p = priceOf(c); } catch { /* */ } }
+      if (!hasPrice(p)) { try { c = await call(`/cards/named?exact=${encodeURIComponent(c.name)}`); const q = priceOf(c); if (hasPrice(q)) p = { ...q, other: true }; } catch { /* */ } }
+    } catch { p = null; }
+    if (p) { cache.set(key, { t: Date.now(), p }); persist(); }
+    pending.delete(key);
+    return p;
+  })();
+  pending.set(key, job);
+  return job;
+}
+
+/** Precios de muchas cartas a la vez (75 por petición). Devuelve Map(scryfallId -> precio). */
+export async function getPrices(list, onProgress) {
+  const out = new Map();
+  const ids = [...new Set(list.map(printIdOf).filter(Boolean))];
+  const todo = [];
+  for (const id of ids) { const hit = cache.get(id); if (hit && Date.now() - hit.t < TTL) out.set(id, hit.p); else todo.push(id); }
+  let done = ids.length - todo.length;
+  for (let i = 0; i < todo.length; i += 75) {
+    const chunk = todo.slice(i, i + 75);
+    try {
+      const r = await call('/cards/collection', { method: 'POST', body: JSON.stringify({ identifiers: chunk.map((id) => ({ id })) }) });
+      const retry = [];
+      for (const c of r.data || []) {
+        const p = priceOf(c);
+        if (hasPrice(p)) { out.set(c.id, p); cache.set(c.id, { t: Date.now(), p }); } else if (c.lang !== 'en') retry.push(c);
+      }
+      if (retry.length) {
+        const r2 = await call('/cards/collection', { method: 'POST', body: JSON.stringify({ identifiers: retry.map((c) => ({ set: c.set, collector_number: c.collector_number })) }) });
+        const bySet = new Map((r2.data || []).map((c) => [c.set + '/' + c.collector_number, c]));
+        for (const c of retry) { const en = bySet.get(c.set + '/' + c.collector_number); if (en) { const p = priceOf(en); out.set(c.id, p); cache.set(c.id, { t: Date.now(), p }); } }
+      }
+    } catch { /* sin conexión: lo que haya */ }
+    done += chunk.length;
+    onProgress && onProgress(done / ids.length);
+  }
+  persist();
+  return out;
+}
+
+/** «1,25 €» */
+export const euros = (v) => (v == null ? '—' : v.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €');
+/** Precio a mostrar de una carta (normal; si no hay, el foil; si no, el de EE. UU. en $). */
+export function mainPrice(p) {
+  if (!p) return null;
+  if (p.eur != null) return { v: p.eur, txt: euros(p.eur) };
+  if (p.eurFoil != null) return { v: p.eurFoil, txt: euros(p.eurFoil) + ' (foil)' };
+  if (p.usd != null) return { v: null, txt: p.usd.toLocaleString('es-ES', { minimumFractionDigits: 2 }) + ' $' };
+  return null;
+}
+export const PRICE_NOTE = 'Precio de tendencia de Cardmarket (vía Scryfall), se actualiza una vez al día.';

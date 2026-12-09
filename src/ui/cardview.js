@@ -3,6 +3,7 @@
 import { h, manaCost, manaColor } from './dom.js';
 import { explainType, keywordList } from './learn.js';
 import { displayName } from '../engine/game.js';
+import { priceBlock } from './price.js';
 
 export function cardFace(card, { big = false } = {}) {
   const color = card.colors[0] || card.produces?.[0] || 'C';
@@ -24,7 +25,7 @@ export function cardFace(card, { big = false } = {}) {
 }
 
 /** Ficha didáctica de una carta: imagen + qué es + palabras clave. */
-export function cardInfo(card, extra = []) {
+export function cardInfo(card, extra = [], opts = {}) {
   const kws = keywordList(card);
   return h('div', { class: 'card-info' },
     cardFace(card, { big: true }),
@@ -35,6 +36,7 @@ export function cardInfo(card, extra = []) {
       h('p', { class: 'ci-type' }, explainType(card)),
       kws.length ? h('ul', { class: 'ci-kw' }, kws.map(([n, d]) => h('li', {}, h('b', {}, n + ': '), d))) : null,
       (card.printedText || card.oracle) ? h('p', { class: 'ci-oracle' }, card.printedText || card.oracle) : null,
+      opts.price && card.image ? priceBlock(card) : null,
       extra,
     ),
   );

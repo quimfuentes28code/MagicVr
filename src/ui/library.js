@@ -13,7 +13,7 @@ import { cardByOracle } from '../carddb.js';
 import { sfx } from './sfx.js';
 import { buzz } from '../native.js';
 import { creatorView, openBuilder } from './deckcreator.js';
-import { priceTag, valueLine } from './price.js';
+import { priceWithLink, valueLine } from './price.js';
 import { getPrice, mainPrice, euros, PRICE_NOTE } from '../prices.js';
 
 const KEY = 'mtgvr-library';
@@ -329,7 +329,7 @@ function scanScreen({ deckId = null, collection = false }) {
       return h('div', { class: 'scan-item' + (i === 0 ? ' last' : '') },
         e.image ? h('img', { src: e.image.replace('/normal/', '/small/'), alt: '' }) : null,
         h('span', {}, entryName(e), e.n > 1 ? h('b', {}, ' ×' + e.n) : null),
-        priceTag(e),
+        priceWithLink(e),
         i === 0 ? h('button', { class: 'act small', onClick: () => { addCard(cardOfEntry(e) || e, true); } }, '+1') : null);
     }));
   };

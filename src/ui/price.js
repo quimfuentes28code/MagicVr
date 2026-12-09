@@ -1,5 +1,6 @@
 // Etiquetas de precio (Cardmarket vía Scryfall) para la biblioteca y las fichas.
 import { h, clear } from './dom.js';
+const isNative = () => !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
 import { getPrice, getPrices, printIdOf, mainPrice, euros, PRICE_NOTE } from '../prices.js';
 
 /** Precio corto («0,25 €») que se rellena solo. onValue(v€) al saberlo. */
@@ -16,6 +17,18 @@ export function priceTag(x, onValue = null) {
   return el;
 }
 
+/** Enlace a la página de la carta en Cardmarket (en español). */
+export const cmUrl = (u) => (u ? u.replace('cardmarket.com/en/', 'cardmarket.com/es/') : null);
+// en la app de Android, abrir en el navegador del móvil (no dentro de la app)
+const ext = (e) => { if (isNative()) { e.preventDefault(); window.open(e.currentTarget.href, '_system'); } };
+
+/** Precio con el enlace directo a Cardmarket debajo (panel del escáner). */
+export function priceWithLink(x) {
+  const link = h('a', { class: 'price-link', target: '_blank', rel: 'noopener', hidden: true, onClick: ext }, 'Cardmarket ↗');
+  const tag = priceTag(x, (v, p) => { if (p && p.url) { link.href = cmUrl(p.url); link.hidden = false; } });
+  return h('span', { class: 'price-stack' }, tag, link);
+}
+
 /** Bloque de precio para la ficha de una carta: normal, foil y enlace a Cardmarket. */
 export function priceBlock(x) {
   const box = h('div', { class: 'price-block' }, h('span', { class: 'muted' }, '💶 Buscando el precio en Cardmarket…'));
@@ -27,7 +40,7 @@ export function priceBlock(x) {
       h('div', { class: 'price-row' },
         h('span', { class: 'price-main' }, '💶 ', p.eur != null ? euros(p.eur) : p.usd != null ? `${p.usd.toLocaleString('es-ES', { minimumFractionDigits: 2 })} $` : '—'),
         p.eurFoil != null ? h('span', { class: 'price-foil' }, `✨ foil ${euros(p.eurFoil)}`) : null,
-        p.url ? h('a', { class: 'act small', href: p.url, target: '_blank', rel: 'noopener' }, 'Ver en Cardmarket ↗') : null),
+        p.url ? h('a', { class: 'act small', href: cmUrl(p.url), target: '_blank', rel: 'noopener', onClick: ext }, 'Ver en Cardmarket ↗') : null),
       h('small', { class: 'muted' }, (p.other ? 'Precio de otra edición (esta no tiene). ' : p.set ? `Edición: ${p.set}. ` : '') + PRICE_NOTE));
   });
   return box;

@@ -262,10 +262,25 @@ function guessStyle(cards) {
 }
 
 /** Puntuación de una carta en el contexto del mazo que se está montando. */
-function contextScore(card, st, P, themes, tribe, style, format, copyIdx, noise, tribeW = 1) {
+function contextScore(card, st, P, themes, tribe, style, format, copyIdx, noise, tribeW = 1, pref = null) {
   const cls = card._cls || (card._cls = classify(card));
   let s = baseScore(card, style, format) + noise;
   const why = [];
+  // preferencias pedidas (asistente): temas, papeles, potencia
+  if (pref) {
+    const cmc = card.cmc || 0;
+    for (const t of cls.tags) if (pref.tags && pref.tags.includes(t)) s += 1.4;
+    for (const r of cls.roles) if (pref.more && pref.more.includes(r)) { s += 1.5; why.push('more:' + r); }
+    if (pref.more && pref.more.includes('creatures') && card.isCreature) s += 1.5;
+    if (pref.power) {
+      // modo «lo más fuerte posible»: eficiencia pura e interacción barata
+      if ((cls.roles.has('removal') || cls.roles.has('counter') || cls.roles.has('draw')) && cmc <= 2) s += 1.6;
+      if (cls.roles.has('tutor')) s += 1.5;
+      if (cls.roles.has('ramp') && cmc <= 2) s += format === 'commander' ? 1.5 : 0.5;
+      if (cmc >= 5) s -= (cmc - 4) * 0.9;
+      if (card.isCreature && !cls.roles.size && cmc >= 3 && (card.power || 0) + (card.toughness || 0) < cmc * 2) s -= 1.2;
+    }
+  }
   // sinergias
   for (const t of cls.tags) if (themes[t]) { s += 1.8 * themes[t]; why.push('syn:' + t); }
   if (tribe && (cls.tribes.includes(tribe) || cls.refs.includes(tribe))) { s += (cls.refs.includes(tribe) ? 2.5 : 2) * tribeW; if (tribeW >= 0.5) why.push('tribe'); }
@@ -348,9 +363,15 @@ function chooseIdentity(pool, format, style, P, wanted) {
 }
 
 /** Comandante: entre tus criaturas legendarias, la que mejor mazo permite con tu colección. */
-export function chooseCommander(pool, style = 'midrange') {
+export function chooseCommander(pool, style = 'midrange', colors = null) {
   const P = plan('commander', style);
-  const legends = pool.filter((x) => playable(x.card, 'commander') && x.card.isLegendary && (x.card.isCreature || /can be your commander/i.test(x.card.oracle || '')) && x.card.commanderLegal !== false);
+  let legends = pool.filter((x) => playable(x.card, 'commander') && x.card.isLegendary && (x.card.isCreature || /can be your commander/i.test(x.card.oracle || '')) && x.card.commanderLegal !== false);
+  if (colors && colors.length) {
+    // colores pedidos: primero comandantes con esa identidad exacta; si no hay, que quepan en ella
+    const idOf = (c) => (c.colorIdentity && c.colorIdentity.length ? c.colorIdentity : (c.colors || []));
+    const exact = legends.filter((x) => { const i = idOf(x.card); return i.length === colors.length && i.every((c) => colors.includes(c)); });
+    legends = exact.length ? exact : legends.filter((x) => { const i = idOf(x.card); return i.length && i.every((c) => colors.includes(c)); });
+  }
   let best = null;
   for (const L of legends) {
     const ident = L.card.colorIdentity && L.card.colorIdentity.length ? L.card.colorIdentity : (L.card.colors || []);
@@ -423,20 +444,30 @@ export function buildDeck(pool, opts = {}) {
   const tpl = templateById(format, opts.template);
   const style = tpl && tpl.style ? tpl.style : opts.style && opts.style !== 'auto' ? opts.style : guessStyle(pool);
   const P = plan(format, style, opts.template);
+  // preferencias del asistente: { prefer: [temas], tribe, avoid: [papeles], more: [papeles], power }
+  const pref = { tags: opts.prefer || [], more: opts.more || [], avoid: opts.avoid || [], power: !!opts.power };
+  for (const r of pref.more) if (r !== 'creatures') P.quota[r] = (P.quota[r] || 0) + (format === 'commander' ? 5 : 3);
+  for (const r of pref.avoid) delete P.quota[r];
   const rand = opts.seed ? rng(opts.seed) : null;
-  const noise = (id) => (rand ? (rand() - 0.5) * 2.4 : 0);
+  const noise = (id) => (rand ? (rand() - 0.5) * (pref.power ? 2 : 2.4) : 0);
   let commander = null;
   let ident;
   if (format === 'commander') {
     commander = opts.commander ? pool.find((x) => x.card.id === opts.commander) : null;
-    if (!commander) commander = chooseCommander(pool, style);
+    if (!commander) commander = chooseCommander(pool, style, opts.colors);
     ident = commander ? (commander.card.colorIdentity && commander.card.colorIdentity.length ? commander.card.colorIdentity : (commander.card.colors || [])) : chooseIdentity(pool, format, style, P, opts.colors);
   } else ident = chooseIdentity(pool, format, style, P, opts.colors);
   ident = COLORS.filter((c) => ident.includes(c));
 
-  const cands = pool.filter((x) => !x.card.isLand && !isBasic(x.card) && x !== commander && playable(x.card, format) && fitsIdentity(x.card, ident, format) && !offColorMana(x.card, ident));
-  const { themes, tribe, tribeWeight } = themesOf(commander ? [...cands, commander, commander] : cands);
+  const avoidOk = (c) => { const r = (c._cls || (c._cls = classify(c))).roles; return !pref.avoid.some((a) => (a === 'creatures' ? c.isCreature : r.has(a))); };
+  const cands = pool.filter((x) => !x.card.isLand && !isBasic(x.card) && x !== commander && playable(x.card, format) && fitsIdentity(x.card, ident, format) && !offColorMana(x.card, ident) && avoidOk(x.card));
+  const auto = themesOf(commander ? [...cands, commander, commander] : cands);
+  const themes = auto.themes;
+  let tribe = auto.tribe;
+  let tribeWeight = auto.tribeWeight;
   if (commander) { const cc = commander.card._cls || (commander.card._cls = classify(commander.card)); for (const t of cc.tags) themes[t] = Math.max(themes[t] || 0, 0.8); }
+  for (const t of pref.tags) themes[t] = 1;
+  if (opts.tribe) { tribe = opts.tribe; tribeWeight = 1; }
   const tribeFinal = tribe || (commander && commander.card._cls.refs[0]) || null;
 
   // tierras: el número depende del estilo y de lo cara que salga la curva
@@ -457,7 +488,7 @@ export function buildDeck(pool, opts = {}) {
       const n = cur ? cur.n : 0;
       const legendCap = format === 'commander' ? 1 : x.card.isLegendary ? 2 : P.maxCopies;
       if (n >= Math.min(x.owned, legendCap)) continue;
-      const { s, why } = contextScore(x.card, st, P, themes, tribeFinal, style, format, n, noiseOf.get(x.card.id), tribe ? tribeWeight : 0.8);
+      const { s, why } = contextScore(x.card, st, P, themes, tribeFinal, style, format, n, noiseOf.get(x.card.id), tribe ? tribeWeight : 0.8, pref);
       if (!best || s > best.s) best = { x, s, why };
     }
     if (!best) return false;
@@ -493,14 +524,15 @@ export function buildDeck(pool, opts = {}) {
   if (missing) warnings.push(`Con tus cartas de ${ident.map((c) => ({ W: 'blanco', U: 'azul', B: 'negro', R: 'rojo', G: 'verde' })[c]).join(' y ') || 'estos colores'} faltan ${missing} cartas (sin contar tierras) para llegar a ${P.size}. Registra más cartas en tu colección o prueba otros colores.`);
   for (const [r, q] of Object.entries(P.quota)) {
     const have = st.roles[r] || 0;
-    if (have < q * 0.6 && r !== 'sweeper' && r !== 'counter') warnings.push(`Poca ${r === 'removal' ? 'eliminación' : r === 'draw' ? 'capacidad de robar cartas' : 'aceleración de maná'}: ${have} de ~${q} recomendadas.`);
+    if (have < q * 0.6 && r !== 'sweeper' && r !== 'counter' && ['removal', 'draw', 'ramp'].includes(r)) warnings.push(`Poca ${r === 'removal' ? 'eliminación' : r === 'draw' ? 'capacidad de robar cartas' : 'aceleración de maná'}: ${have} de ~${q} recomendadas.`);
   }
   if (landN < landCount) warnings.push(`Solo hay ${landN} tierras de ${landCount} recomendadas: añade tierras básicas de tus colores.`);
   if (format === 'commander' && !commander) warnings.push('No hay ninguna criatura legendaria en tu colección que pueda ser comandante.');
 
   return {
     format, style, colors: ident, template: (tpl || (format === 'commander' ? TEMPLATES.commander[0] : TEMPLATES['1v1'].find((t) => t.style === style))).id,
-    commander: commander ? { card: commander.card, reason: 'Comandante elegido por lo bien que encaja con tu colección' } : null,
+    commander: commander ? { card: commander.card, reason: opts.commander ? 'El comandante que elegiste' : 'Comandante elegido por lo bien que encaja con tu colección' } : null,
+    power: pref.power, prefer: pref.tags, more: pref.more, avoid: pref.avoid,
     spells: picks.sort((a, b) => (a.card.cmc || 0) - (b.card.cmc || 0) || a.card.name.localeCompare(b.card.name)).map((p) => ({ card: p.card, n: p.n, reason: p.fixed ? 'Ya estaba en el mazo' : reasonOf(p.card, p.why) })),
     lands: lands.nonbasic,
     basics: lands.basics,

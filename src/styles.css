@@ -1542,3 +1542,29 @@ span.dc-pip { opacity: 1; width: 18px; height: 18px; cursor: default; }
 .dc-structure { margin: 6px 0; padding: 6px 10px; border-radius: 10px; background: rgba(255, 250, 235, .5); border: 1px solid rgba(138, 106, 48, .5); }
 .dc-structure > b { font-family: var(--ui); font-weight: 400; font-size: 15px; color: #5a1a12; }
 .dc-tplseg .sigil-opt { flex: none; min-width: 0; padding: 3px 10px; font-size: 13px; }
+
+/* Asistente de mazos (chat sin conexión) */
+.dc-chatbanner { display: flex; align-items: center; gap: 12px; width: 100%; margin: 10px 0 4px; padding: 10px 14px; text-align: left; border-radius: 12px; color: #fff1c8;
+  background: linear-gradient(180deg, #3c2a5c, #1f1433); border: 1px solid #c9a24a; box-shadow: 0 2px 10px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 230, 160, .2); cursor: pointer; }
+.dc-chatbanner .dc-ico { font-size: 28px; }
+.dc-chatbanner b { display: block; font-family: var(--ui); font-weight: 400; font-size: 17px; color: #ffd98a; }
+.dc-chatbanner small { display: block; font-size: 13px; color: #e8dcc0; line-height: 1.3; }
+.dc-chatlog { display: flex; flex-direction: column; gap: 8px; max-height: calc(100dvh - 260px); min-height: 220px; overflow-y: auto; padding: 6px 2px 10px; }
+.dc-msg { max-width: 92%; padding: 8px 12px; border-radius: 12px; font-size: 14.5px; line-height: 1.35; }
+.dc-msg p { margin: 0 0 4px; overflow-wrap: anywhere; }
+.dc-msg p:last-child { margin-bottom: 0; }
+.dc-msg p.li { padding-left: 6px; font-size: 13.5px; }
+.dc-msg p.warn { color: #8a3a12; font-size: 13.5px; }
+.dc-msg.bot { align-self: flex-start; background: rgba(255, 250, 235, .75); border: 1px solid rgba(138, 106, 48, .5); border-bottom-left-radius: 3px; }
+.dc-msg.me { align-self: flex-end; color: #fff1c8; background: linear-gradient(180deg, #5a4128, #2a1b0e); border: 1px solid #a8781f; border-bottom-right-radius: 3px; }
+.dc-msg.wait { opacity: .7; font-style: italic; }
+.dc-msgdeck { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.dc-msgcards { margin-top: 8px; }
+.dc-sugg { margin-top: 2px; }
+.dc-sugg .dc-chip { cursor: pointer; text-align: left; }
+.dc-chatbar { display: flex; gap: 6px; align-items: center; position: sticky; bottom: 0; padding: 8px 0 2px; }
+.dc-chatin { flex: 1; min-width: 0; }
+@media (max-height: 520px) {
+  .dc-chatlog { max-height: calc(100dvh - 150px); min-height: 150px; }
+  .dc-view:has(.dc-chatlog) > .set-note { display: none; }
+}

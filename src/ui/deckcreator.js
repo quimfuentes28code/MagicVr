@@ -11,6 +11,7 @@ import { cardInfo } from './cardview.js';
 import { cardDbReady, loadCardDb, cardByName } from '../carddb.js';
 import { buildDeck, suggestCards, deckAdvice, poolFrom, playable, THEME_ES, COLORS, BASICS, tribeEs, TEMPLATES, templateById, collectionReport, templateCoverage, canBeCommander, TYPE_ES, FUNC_ES } from '../deckbuilder.js';
 import { libApi as L } from './library.js';
+import { chatTurn, newChat, chatDeckName, SUGGESTIONS } from '../deckchat.js';
 
 const COLOR_ES = { W: 'blanco', U: 'azul', B: 'negro', R: 'rojo', G: 'verde' };
 const COLOR_NAME = { W: 'Blanco', U: 'Azul', B: 'Negro', R: 'Rojo', G: 'Verde' };
@@ -62,7 +63,8 @@ export function creatorView() {
       h('h3', { class: 'lib-group' }, '¿Para qué modo de juego es el mazo?'),
       h('div', { class: 'dc-options' }, Object.entries(MODES).map(([k, m]) => h('button', { class: 'dc-option dc-mode', onClick: () => { setMode(k); L.home('creator'); } },
         h('span', { class: 'dc-ico' }, m.icon), h('b', {}, m.name), h('span', {}, m.rules)))),
-      h('p', { class: 'muted' }, 'Elige el modo y te enseño qué cartas de tu colección puedes usar en él y las estructuras de mazo recomendadas.'));
+      h('p', { class: 'muted' }, 'Elige el modo y te enseño qué cartas de tu colección puedes usar en él y las estructuras de mazo recomendadas.'),
+      chatBanner());
     return box;
   }
   const M = MODES[mode];
@@ -79,6 +81,7 @@ export function creatorView() {
         h('span', { class: 'dc-modebadge' }, `${M.icon} Modo: ${M.name}`),
         h('span', { class: 'muted dc-rules' }, M.rules),
         h('button', { class: 'act small', onClick: () => { setMode(null); L.home('creator'); } }, 'Cambiar de modo')),
+      chatBanner(),
       h('h3', { class: 'lib-group' }, `Tu colección para ${M.name}: ${rep.total} cartas utilizables (${rep.distinct} distintas)`),
       // comandantes
       mode === 'commander' ? [
@@ -115,6 +118,71 @@ export function creatorView() {
       })));
   })();
   return box;
+}
+
+// ------------------------------------------------------------------ asistente (chat sin conexión)
+function chatBanner() {
+  return h('button', { class: 'dc-chatbanner', onClick: () => openChat() },
+    h('span', { class: 'dc-ico' }, '💬'),
+    h('span', {}, h('b', {}, 'Asistente de mazos'), h('small', {}, 'Pídeselo con tus palabras: «hazme un mazo azul y blanco, lo más guarro posible». Funciona sin internet.')));
+}
+
+let chat = null; // { mem, log: [{ who, lines, deck, cards, chips, saved }] }
+
+export function openChat() {
+  if (!chat) chat = { mem: newChat(mode), log: [{ who: 'bot', lines: ['¡Hola! Soy tu asistente de mazos. Dime qué mazo quieres y lo monto con las cartas de tu colección, sin internet.', 'Por ejemplo: «Hazme un mazo azul y blanco, lo más guarro posible», «Un Commander con fichas» o «¿Qué comandantes tengo?». Escribe «ayuda» para ver todo lo que entiendo.'], chips: SUGGESTIONS }] };
+  chat.mem.mode = chat.mem.mode || mode;
+  const list = h('div', { class: 'dc-chatlog' });
+  const input = h('input', { class: 'field-input dc-chatin', placeholder: 'Escribe lo que quieres…', maxLength: 300, enterKeyHint: 'send' });
+  const send = async (text) => {
+    text = (text ?? input.value).trim();
+    if (!text) return;
+    input.value = '';
+    chat.log.push({ who: 'me', lines: [text] });
+    const wait = { who: 'bot', lines: ['Pensando…'], wait: true };
+    chat.log.push(wait);
+    paint();
+    if (!(await ready())) { wait.lines = ['No se pudo cargar la base de cartas.']; wait.wait = false; paint(); return; }
+    await new Promise((r) => setTimeout(r, 30)); // deja pintar «Pensando…»
+    let res;
+    try { res = chatTurn(text, chat.mem, myPool()); } catch (e) { console.error(e); res = { lines: ['Algo ha fallado al montar el mazo. Prueba a pedírmelo de otra forma.'] }; }
+    Object.assign(wait, res, { wait: false });
+    if (res.save && res.deck) {
+      const deck = saveAuto(res.deck, chatDeckName(res.deck), false, true);
+      wait.lines = [`💾 Guardado «${deck.name || chatDeckName(res.deck)}» en tu biblioteca.`];
+      wait.savedId = deck.id;
+      wait.deck = null;
+    }
+    paint();
+  };
+  const fullView = (m) => {
+    const o = { format: m.deck.format, colors: m.deck.colors, style: m.deck.style, commander: m.deck.commander ? m.deck.commander.card.id : null, template: m.deck.template, prefer: m.deck.prefer, more: m.deck.more, avoid: m.deck.avoid, tribe: m.deck.tribe || undefined, power: m.deck.power };
+    autoResult(o, m.deck, myPool(), chat.mem.seed, () => openChat());
+  };
+  const bubble = (m, i) => h('div', { class: `dc-msg ${m.who}${m.wait ? ' wait' : ''}` },
+    m.lines.map((l) => h('p', { class: l.startsWith('⚠') ? 'warn' : l.startsWith('•') ? 'li' : '' }, l)),
+    m.deck ? h('div', { class: 'dc-msgdeck' },
+      h('span', { class: 'dc-pips' }, m.deck.colors.map((c) => pip(c))),
+      h('span', { class: 'lib-count' + (m.deck.total === m.deck.target ? ' ok' : '') }, `${m.deck.total}/${m.deck.target}`),
+      h('button', { class: 'act small primary', onClick: () => fullView(m) }, '📜 Ver mazo completo'),
+      i === chat.log.length - 1 || m.deck === chat.mem.deck ? h('button', { class: 'act small', onClick: () => send('Guárdalo') }, '💾 Guardar') : null) : null,
+    m.savedId ? h('div', { class: 'dc-msgdeck' }, h('button', { class: 'act small primary', onClick: () => L.deckScreen(m.savedId) }, '📖 Abrir el mazo'), h('button', { class: 'act small', onClick: () => openBuilder(m.savedId) }, '🛠 Ajustarlo a mano')) : null,
+    m.cards && m.cards.length ? h('div', { class: 'dc-list dc-msgcards' }, m.cards.map((x) => cardRow(x.card, x.n, x.note))) : null);
+  const paint = () => {
+    clear(list).append(chat.log.map(bubble));
+    const last = chat.log[chat.log.length - 1];
+    if (last && last.chips && !last.wait) list.append(h('div', { class: 'dc-chips dc-sugg' }, last.chips.map((c) => h('button', { class: 'dc-chip big', onClick: () => send(c) }, c))));
+    requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; setTimeout(() => { list.scrollTop = list.scrollHeight; }, 120); });
+  };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
+  screen('Asistente de mazos', () => L.home('creator'),
+    h('p', { class: 'muted set-note' }, 'Funciona sin conexión: entiende colores (también Azorius, Izzet, Golgari…), Duelo o Commander, estilo, tribus, temas y «más / sin» cada cosa. «Lo más guarro posible» activa el modo competitivo. Solo usa cartas de tu colección.'),
+    list,
+    h('div', { class: 'dc-chatbar' }, input,
+      h('button', { class: 'gem small', onClick: () => send() }, 'Enviar'),
+      h('button', { class: 'act small', title: 'Empezar de cero', onClick: () => { chat = null; openChat(); } }, '🧹')));
+  paint();
+  setTimeout(() => input.focus(), 50);
 }
 
 // ------------------------------------------------------------------ hacerlo solo
@@ -160,12 +228,12 @@ function autoSetup(prev = {}) {
   paint();
 }
 
-function runAuto(o, seed = 0) {
+function runAuto(o, seed = 0, onBack = null) {
   const pool = myPool();
   const t0 = performance.now();
   const d = buildDeck(pool, { ...o, seed });
   d._ms = Math.round(performance.now() - t0);
-  autoResult(o, d, pool, seed);
+  autoResult(o, d, pool, seed, onBack);
 }
 
 /** Nombre del mazo a partir de sus colores y estilo (p. ej. «Rojo-verde agresivo»). */
@@ -206,7 +274,7 @@ function cardRow(card, n, reason, onClick) {
     h('span', { class: 'dc-cmc' }, card.isLand ? '' : card.cmc ?? ''));
 }
 
-function autoResult(o, d, pool, seed) {
+function autoResult(o, d, pool, seed, onBack = null) {
   const title = deckTitle(d);
   const nameInput = h('input', { class: 'field-input lib-name', value: title, maxLength: 40 });
   const groups = [
@@ -215,7 +283,7 @@ function autoResult(o, d, pool, seed) {
   ];
   const basicCards = d.basics.map((b) => ({ ...b, card: b.card || cardByName(b.name) || { name: b.name, isLand: true } }));
   const landsN = d.lands.reduce((a, l) => a + l.n, 0) + d.basics.reduce((a, b) => a + b.n, 0);
-  screen('Mazo creado', () => autoSetup(o),
+  screen('Mazo creado', onBack || (() => autoSetup(o)),
     h('div', { class: 'lib-head' },
       nameInput,
       h('span', { class: 'lib-count' + (d.total === d.target ? ' ok' : '') }, `${d.total}/${d.target}`),
@@ -231,9 +299,9 @@ function autoResult(o, d, pool, seed) {
     d.warnings.length ? h('div', { class: 'dc-warnings' }, d.warnings.map((w) => h('p', {}, '⚠ ' + w))) : null,
     h('div', { class: 'lib-actions' },
       h('button', { class: 'gem small', onClick: () => saveAuto(d, nameInput.value.trim() || title, false) }, '💾 Guardar mazo'),
-      h('button', { class: 'gem small bronze', onClick: () => runAuto(o, seed + 1) }, '🎲 Otra versión'),
+      h('button', { class: 'gem small bronze', onClick: () => runAuto(o, seed + 1, onBack) }, '🎲 Otra versión'),
       h('button', { class: 'gem small bronze', onClick: () => saveAuto(d, nameInput.value.trim() || title, true) }, '🛠 Guardar y ajustar a mano'),
-      h('button', { class: 'gem small bronze', onClick: () => autoSetup(o) }, '⚙ Cambiar opciones')),
+      onBack ? h('button', { class: 'gem small bronze', onClick: onBack }, '💬 Volver al asistente') : h('button', { class: 'gem small bronze', onClick: () => autoSetup(o) }, '⚙ Cambiar opciones')),
     d.commander ? [h('h3', { class: 'lib-group' }, 'Comandante'), cardRow(d.commander.card, 1, d.commander.reason)] : null,
     groups.filter(([, l]) => l.length).map(([g, l]) => [
       h('h3', { class: 'lib-group' }, `${g} (${l.reduce((a, s) => a + s.n, 0)})`),
@@ -246,7 +314,7 @@ function autoResult(o, d, pool, seed) {
 }
 
 /** Guarda el mazo creado en tu biblioteca. */
-function saveAuto(d, name, thenEdit) {
+function saveAuto(d, name, thenEdit, stay = false) {
   const lib = L.reload();
   const deck = L.newDeck(name, d.format);
   deck.template = d.template;
@@ -266,7 +334,9 @@ function saveAuto(d, name, thenEdit) {
   for (const b of d.basics) { const c = b.card || cardByName(b.name); if (c) put(c, b.n); }
   L.save();
   toast(`Mazo «${name}» guardado en tu biblioteca.`, 'info');
+  if (stay) return deck;
   if (thenEdit) openBuilder(deck.id); else L.deckScreen(deck.id);
+  return deck;
 }
 
 // ------------------------------------------------------------------ construirlo yo

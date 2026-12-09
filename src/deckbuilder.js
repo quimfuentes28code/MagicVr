@@ -128,10 +128,69 @@ export function baseScore(card, style = 'midrange', format = '1v1') {
   return s;
 }
 
-// Curva y cuotas según formato y estilo
-function plan(format, style) {
+/**
+ * Estructuras de mazo usadas por la comunidad (no inventadas). Se organizan por
+ * FUNCIÓN (tierras, aceleración, robo, eliminación…), que es como se construyen
+ * los mazos; el reparto por tipo de carta depende de cada mazo.
+ */
+export const TEMPLATES = {
+  commander: [
+    {
+      id: 'tcz', name: 'Plantilla 10/10/10',
+      origin: 'La referencia más usada para Commander, popularizada por el pódcast The Command Zone: unas 37 tierras y unas 10 cartas de cada función básica; el resto, para tu plan.',
+      sources: 'The Command Zone · EDHREC · Archidekt',
+      lands: 37, quota: { ramp: 10, draw: 10, removal: 10, sweeper: 3 },
+      rows: [
+        { key: 'lands', label: 'Tierras', n: 37, range: '36–38' },
+        { key: 'ramp', label: 'Aceleración de maná', n: 10, range: '10–12' },
+        { key: 'draw', label: 'Robo y ventaja de cartas', n: 10, range: '10–12' },
+        { key: 'removal', label: 'Eliminación de amenazas', n: 10, range: '8–12' },
+        { key: 'sweeper', label: 'Barridas de mesa', n: 3, range: '2–4' },
+        { key: 'plan', label: 'Tu plan: sinergias y amenazas', n: 29, range: 'el resto' },
+      ],
+    },
+    {
+      id: '8x8', name: 'Método 8×8',
+      origin: 'Método popular de la comunidad de Commander: comandante + 35 tierras + 8 grupos de 8 cartas, un grupo por cada efecto que quieras en el mazo (aceleración, robo, eliminación y 5 de tu plan).',
+      sources: 'Nerd Leagues · Scrollvault',
+      lands: 35, quota: { ramp: 8, draw: 8, removal: 8 },
+      rows: [
+        { key: 'lands', label: 'Tierras', n: 35, range: '35' },
+        { key: 'ramp', label: 'Grupo 1 · Aceleración de maná', n: 8, range: '8' },
+        { key: 'draw', label: 'Grupo 2 · Robo', n: 8, range: '8' },
+        { key: 'removal', label: 'Grupo 3 · Eliminación', n: 8, range: '8' },
+        { key: 'plan', label: 'Grupos 4–8 · 5 efectos de tu plan (8 de cada)', n: 40, range: '5 × 8' },
+      ],
+    },
+  ],
+  '1v1': [
+    {
+      id: 'aggro', name: 'Agresivo', style: 'aggro',
+      origin: 'Curva baja: muchas criaturas y hechizos de 1 a 3 de maná para atacar desde los primeros turnos. Pocas tierras.',
+      sources: 'Draftsim · Wargamer', lands: 22,
+      rows: [{ key: 'lands', label: 'Tierras', n: 22, range: '20–23' }, { key: 'spells', label: 'Criaturas y hechizos (sobre todo de 1–3 de maná)', n: 38, range: 'el resto' }],
+    },
+    {
+      id: 'midrange', name: 'Equilibrado', style: 'midrange',
+      origin: 'Criaturas sólidas, eliminación y algo de robo. Es la estructura base: un 40 % de tierras (24 de 60).',
+      sources: 'Draftsim · Wargamer', lands: 24,
+      rows: [{ key: 'lands', label: 'Tierras', n: 24, range: '24–25' }, { key: 'spells', label: 'Criaturas, eliminación y robo', n: 36, range: 'el resto' }],
+    },
+    {
+      id: 'control', name: 'Control', style: 'control',
+      origin: 'Eliminación, robo y contrahechizos para aguantar; ganas al final con pocas amenazas. Más tierras porque usa cartas caras.',
+      sources: 'Draftsim · Wargamer', lands: 26,
+      rows: [{ key: 'lands', label: 'Tierras', n: 26, range: '26–27' }, { key: 'spells', label: 'Eliminación, robo, contrahechizos y pocas amenazas', n: 34, range: 'el resto' }],
+    },
+  ],
+};
+export const templateById = (format, id) => (TEMPLATES[format === 'commander' ? 'commander' : '1v1'] || []).find((t) => t.id === id) || null;
+
+// Curva y cuotas según formato, estilo y estructura
+function plan(format, style, template = null) {
   if (format === 'commander') {
-    return { size: 100, lands: 37, maxCopies: 1, curve: { 1: 8, 2: 14, 3: 14, 4: 12, 5: 8, 6: 6 }, quota: { ramp: 10, draw: 9, removal: 8, sweeper: 2 } };
+    const t = templateById('commander', template) || TEMPLATES.commander[0];
+    return { size: 100, lands: t.lands, maxCopies: 1, curve: { 1: 8, 2: 14, 3: 14, 4: 12, 5: 8, 6: 6 }, quota: { ...t.quota } };
   }
   if (style === 'aggro') return { size: 60, lands: 22, maxCopies: 4, curve: { 1: 8, 2: 12, 3: 10, 4: 6, 5: 2, 6: 0 }, quota: { removal: 5, draw: 1 } };
   if (style === 'control') return { size: 60, lands: 26, maxCopies: 4, curve: { 1: 3, 2: 8, 3: 8, 4: 6, 5: 5, 6: 4 }, quota: { removal: 8, draw: 4, counter: 3, sweeper: 2 } };
@@ -361,8 +420,9 @@ function buildLands(pool, ident, P, chosen, { basics = true, landCount }) {
  */
 export function buildDeck(pool, opts = {}) {
   const format = opts.format === 'commander' ? 'commander' : '1v1';
-  const style = opts.style && opts.style !== 'auto' ? opts.style : guessStyle(pool);
-  const P = plan(format, style);
+  const tpl = templateById(format, opts.template);
+  const style = tpl && tpl.style ? tpl.style : opts.style && opts.style !== 'auto' ? opts.style : guessStyle(pool);
+  const P = plan(format, style, opts.template);
   const rand = opts.seed ? rng(opts.seed) : null;
   const noise = (id) => (rand ? (rand() - 0.5) * 2.4 : 0);
   let commander = null;
@@ -439,7 +499,7 @@ export function buildDeck(pool, opts = {}) {
   if (format === 'commander' && !commander) warnings.push('No hay ninguna criatura legendaria en tu colección que pueda ser comandante.');
 
   return {
-    format, style, colors: ident,
+    format, style, colors: ident, template: (tpl || (format === 'commander' ? TEMPLATES.commander[0] : TEMPLATES['1v1'].find((t) => t.style === style))).id,
     commander: commander ? { card: commander.card, reason: 'Comandante elegido por lo bien que encaja con tu colección' } : null,
     spells: picks.sort((a, b) => (a.card.cmc || 0) - (b.card.cmc || 0) || a.card.name.localeCompare(b.card.name)).map((p) => ({ card: p.card, n: p.n, reason: p.fixed ? 'Ya estaba en el mazo' : reasonOf(p.card, p.why) })),
     lands: lands.nonbasic,
@@ -481,8 +541,9 @@ export function suggestCards(pool, current, opts = {}, k = 8) {
   const format = opts.format === 'commander' ? 'commander' : '1v1';
   const inDeck = new Map(current.map((c) => [c.card.id, c.n]));
   const sample = current.filter((c) => !c.card.isLand).map((c) => ({ card: c.card, owned: c.n }));
-  const style = opts.style && opts.style !== 'auto' ? opts.style : guessStyle(sample.length >= 8 ? sample : pool);
-  const P = plan(format, style);
+  const tpl = templateById(format, opts.template);
+  const style = tpl && tpl.style ? tpl.style : opts.style && opts.style !== 'auto' ? opts.style : guessStyle(sample.length >= 8 ? sample : pool);
+  const P = plan(format, style, opts.template);
   let ident = opts.colors && opts.colors.length ? opts.colors : COLORS.filter((c) => current.some((x) => (format === 'commander' ? x.card.colorIdentity || x.card.colors : x.card.colors || []).includes(c)));
   if (opts.commanderCard) ident = opts.commanderCard.colorIdentity || opts.commanderCard.colors || ident;
   const st = emptyState();
@@ -517,4 +578,65 @@ export function deckAdvice(list, format = '1v1') {
     if (s.avgCmc > (format === 'commander' ? 3.6 : 3.3)) tips.push(`Curva cara (media ${s.avgCmc}): añade cartas de 1-3 de maná.`);
   }
   return { stats: s, tips };
+}
+
+// ------------------------------------------------------------ informe de tu colección
+export const TYPE_ES = [
+  ['land', 'Tierras', (c) => c.isLand],
+  ['creature', 'Criaturas', (c) => c.isCreature],
+  ['artifact', 'Artefactos', (c) => /\bArtifact\b/.test(c.typeLine || '')],
+  ['enchantment', 'Encantamientos', (c) => /\bEnchantment\b/.test(c.typeLine || '')],
+  ['instant', 'Instantáneos', (c) => c.isInstant],
+  ['sorcery', 'Conjuros', (c) => c.isSorcery],
+  ['planeswalker', 'Planeswalkers', (c) => c.isPlaneswalker],
+];
+export const FUNC_ES = [
+  ['ramp', 'Aceleración de maná'], ['draw', 'Robo'], ['removal', 'Eliminación'], ['sweeper', 'Barridas'],
+  ['counter', 'Contrahechizos'], ['tokens', 'Crean fichas'], ['anthem', 'Potenciadores'], ['protection', 'Protección'], ['tutor', 'Tutores'],
+];
+
+/** ¿Puede ser comandante? (criatura legendaria o «puede ser tu comandante») */
+export const canBeCommander = (c) => playable(c, 'commander') && c.isLegendary && (c.isCreature || /can be your commander/i.test(c.oracle || ''));
+
+/**
+ * Qué tienes en tu colección para un modo de juego: posibles comandantes (con
+ * cuántas de tus cartas encajan en sus colores), cartas por tipo, por función y por color.
+ */
+export function collectionReport(pool, format = '1v1') {
+  const fmt = format === 'commander' ? 'commander' : '1v1';
+  const usable = pool.filter((x) => playable(x.card, fmt));
+  const cap = (x) => Math.min(x.owned, fmt === 'commander' ? 1 : 4);
+  const byType = Object.fromEntries(TYPE_ES.map(([k]) => [k, []]));
+  const byFunc = Object.fromEntries(FUNC_ES.map(([k]) => [k, []]));
+  const byColor = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
+  for (const x of usable) {
+    for (const [k, , f] of TYPE_ES) if (f(x.card)) byType[k].push(x);
+    const cls = x.card._cls || (x.card._cls = classify(x.card));
+    for (const [k] of FUNC_ES) if (cls.roles.has(k)) byFunc[k].push(x);
+    if (!x.card.isLand) {
+      const cols = x.card.colors || [];
+      if (!cols.length) byColor.C += cap(x);
+      for (const c of cols) byColor[c] += cap(x);
+    }
+  }
+  const commanders = fmt === 'commander' ? usable.filter((x) => canBeCommander(x.card)).map((x) => {
+    const ident = x.card.colorIdentity && x.card.colorIdentity.length ? x.card.colorIdentity : (x.card.colors || []);
+    const fit = usable.filter((y) => y !== x && !y.card.isLand && fitsIdentity(y.card, ident, 'commander')).length;
+    return { ...x, ident, fit };
+  }).sort((a, b) => b.fit - a.fit) : [];
+  const total = usable.reduce((a, x) => a + cap(x), 0);
+  return { format: fmt, commanders, byType, byFunc, byColor, total, distinct: usable.length };
+}
+
+/**
+ * Cuánto cubre una lista de cartas (tu colección o tu mazo) cada fila de una estructura.
+ * list: [{ card, n }]. Devuelve las filas con have (lo que hay) y n (lo recomendado).
+ */
+export function templateCoverage(template, list) {
+  const stats = deckStats(list);
+  const special = { lands: stats.lands };
+  const used = (template.rows || []).filter((r) => !['lands', 'plan', 'spells'].includes(r.key)).reduce((a, r) => a + Math.min(stats.roles[r.key] || 0, r.n), 0);
+  special.plan = Math.max(0, stats.count - stats.lands - used);
+  special.spells = stats.count - stats.lands;
+  return template.rows.map((r) => ({ ...r, have: r.key in special ? special[r.key] : stats.roles[r.key] || 0 }));
 }

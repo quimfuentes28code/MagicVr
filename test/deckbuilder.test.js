@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalize } from '../src/engine/cards.js';
-import { classify, buildDeck, suggestCards, deckAdvice, deckStats, poolFrom, baseScore } from '../src/deckbuilder.js';
+import { classify, buildDeck, suggestCards, deckAdvice, deckStats, poolFrom, baseScore, TEMPLATES, templateById, collectionReport, templateCoverage, canBeCommander } from '../src/deckbuilder.js';
 
 let uid = 0;
 const mk = (name, manaCost, typeLine, oracle = '', power, toughness, keywords = [], extra = {}) => {
@@ -158,4 +158,49 @@ test('sin cartas de broma ni fuentes de maná de otros colores', () => {
   const d = buildDeck(pool, { format: '1v1', colors: ['R', 'G'] });
   assert.ok(!d.spells.some((s) => s.card.name === 'Joke Ogre'));
   assert.ok(!d.spells.some((s) => s.card.name === 'Azorius Cluestone'));
+});
+
+test('estructuras: suman el tamaño del mazo', () => {
+  for (const t of TEMPLATES.commander) assert.equal(t.rows.reduce((a, r) => a + r.n, 0) + 1, 100, t.name); // + comandante
+  for (const t of TEMPLATES['1v1']) assert.equal(t.rows.reduce((a, r) => a + r.n, 0), 60, t.name);
+  assert.equal(templateById('commander', '8x8').lands, 35);
+  assert.equal(templateById('1v1', 'control').lands, 26);
+});
+
+test('el mazo automático sigue la estructura elegida', () => {
+  const pool = [...bigPool(), P(ezuri, 1), P(forest, 99)];
+  const lands = (d) => d.lands.reduce((a, l) => a + l.n, 0) + d.basics.reduce((a, b) => a + b.n, 0);
+  const a = buildDeck(pool, { format: 'commander', template: 'tcz' });
+  const b = buildDeck(pool, { format: 'commander', template: '8x8' });
+  assert.equal(a.template, 'tcz');
+  assert.equal(b.template, '8x8');
+  assert.equal(lands(a), 37);
+  assert.equal(lands(b), 35);
+  const c = buildDeck(bigPool(), { format: '1v1', template: 'control' });
+  assert.equal(c.style, 'control');
+});
+
+test('informe de la colección para Commander', () => {
+  const pool = [...bigPool(), P(ezuri, 1)];
+  const r = collectionReport(pool, 'commander');
+  assert.equal(r.commanders.length, 1);
+  assert.equal(r.commanders[0].card.name, 'Ezuri, Renegade Leader');
+  assert.ok(r.commanders[0].fit > 3);
+  assert.ok(canBeCommander(ezuri) && !canBeCommander(elfLord));
+  assert.ok(r.byType.creature.length > 5);
+  assert.ok(r.byType.land.length >= 2);
+  assert.ok(r.byFunc.removal.some((x) => x.card.name === 'Lightning Bolt'));
+  assert.ok(r.byFunc.ramp.length >= 2);
+  const d = collectionReport(pool, '1v1');
+  assert.equal(d.commanders.length, 0);
+});
+
+test('cobertura de una estructura', () => {
+  const t = templateById('commander', 'tcz');
+  const rows = templateCoverage(t, [{ card: forest, n: 30 }, { card: bolt, n: 1 }, { card: growth, n: 1 }, { card: elfMana, n: 1 }, { card: bear, n: 1 }]);
+  const get = (k) => rows.find((r) => r.key === k).have;
+  assert.equal(get('lands'), 30);
+  assert.equal(get('removal'), 1);
+  assert.equal(get('ramp'), 2);
+  assert.equal(get('plan'), 1); // el oso
 });

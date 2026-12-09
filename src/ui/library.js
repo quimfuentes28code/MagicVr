@@ -309,6 +309,9 @@ function scanScreen({ deckId = null, collection = false }) {
   const video = h('video', { class: 'cam scan-cam', autoplay: true, muted: true, playsinline: true });
   const frame = h('div', { class: 'scan-frame' }, h('i', { class: 'c1' }), h('i', { class: 'c2' }), h('i', { class: 'c3' }), h('i', { class: 'c4' }));
   const status = h('div', { class: 'scan-status' }, 'Despertando el ojo arcano…');
+  // sin recuadro (por defecto): la carta se busca en toda la imagen, en cualquier ángulo
+  let free = true;
+  try { free = localStorage.getItem('mtgvr-scan-frame') !== '1'; } catch { /* */ }
   const counter = h('div', { class: 'scan-count' });
   const recent = h('div', { class: 'scan-recent' });
   const outline = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -371,6 +374,20 @@ function scanScreen({ deckId = null, collection = false }) {
     stopCamera();
     if (deck) deckScreen(deck.id); else libraryHome('coll');
   };
+  const modeBtn = h('button', { class: 'act small scan-mode' });
+  const paintMode = () => {
+    modeBtn.textContent = free ? '🎯 Usar recuadro' : '✋ Sin recuadro';
+    modeBtn.title = free ? 'Leer sólo lo que esté dentro del recuadro' : 'Detectar la carta en cualquier parte de la imagen';
+    screen.classList.toggle('free', free);
+    hint.textContent = free ? 'Enseña las cartas a la cámara una a una, como te sea cómodo: no hace falta centrarlas ni ponerlas rectas. Para otra copia de la misma carta, quítala y vuelve a ponerla.' : 'Pon las cartas en el recuadro una a una. Para otra copia de la misma carta, quítala y vuelve a ponerla.';
+  };
+  modeBtn.addEventListener('click', () => {
+    free = !free;
+    try { localStorage.setItem('mtgvr-scan-frame', free ? '0' : '1'); } catch { /* */ }
+    paintMode();
+    if (watcher) watcher.setFree(free);
+  });
+  const hint = h('p', { class: 'muted' });
   const screen = h('div', { class: 'scan-screen' },
     video, h('div', { class: 'cam-shade' }), frame, outline,
     h('div', { class: 'scan-top' },
@@ -378,7 +395,8 @@ function scanScreen({ deckId = null, collection = false }) {
       h('div', {}, h('b', {}, label), counter)),
     h('div', { class: 'scan-side' },
       status,
-      h('p', { class: 'muted' }, 'Pon las cartas en el recuadro una a una. Para otra copia de la misma carta, quítala y vuelve a ponerla.'),
+      hint,
+      modeBtn,
       recent,
       sessionValue,
       h('div', { class: 'row-btns' },
@@ -387,6 +405,7 @@ function scanScreen({ deckId = null, collection = false }) {
         h('button', { class: 'act primary', onClick: exit }, 'Listo'))));
   clear(root).append(screen);
   paintCount();
+  paintMode();
 
   const region = () => {
     const v = video.getBoundingClientRect();
@@ -397,6 +416,7 @@ function scanScreen({ deckId = null, collection = false }) {
   preloadVision();
   startCamera(video).then(() => {
     watcher = new CardWatcher(video, {
+      free,
       getRegion: region,
       onCard: (card) => addCard(card),
       onState: ({ phase, text }) => { if (phase !== 'found') status.textContent = text; screen.dataset.phase = phase; },

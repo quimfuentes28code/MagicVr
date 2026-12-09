@@ -163,8 +163,10 @@ export class CardWatcher {
    * video: <video> con la cámara. getRegion(): rect 0..1 de la zona a leer.
    * onCard(card): carta reconocida. onState({ phase, text }): estado para la UI.
    */
-  constructor(video, { getRegion, getQuad, onCard, onState, onOutline }) {
+  constructor(video, { getRegion, getQuad, onCard, onState, onOutline, free = false }) {
     this.video = video;
+    // free: sin recuadro, busca la carta en toda la imagen (cualquier sitio y giro)
+    this.free = free;
     this.getQuad = getQuad || null;
     this.onOutline = onOutline || (() => {});
     this.getRegion = getRegion;
@@ -192,7 +194,7 @@ export class CardWatcher {
       this.onState({ phase: 'error', text: 'No se pudo cargar el reconocimiento de cartas.' });
       return;
     }
-    this.onState({ phase: 'idle', text: 'Coloca una carta en el círculo' });
+    this.onState({ phase: 'idle', text: this.idleText() });
     while (this.running) {
       if (this.paused || !this.video.videoWidth) {
         await sleep(300);
@@ -219,6 +221,18 @@ export class CardWatcher {
   }
 
   stop() { this.running = false; }
+  setFree(v) { this.free = !!v; this.hint = null; this.hintV = null; this.findHint = null; this.onState({ phase: 'idle', text: this.idleText() }); }
+  idleText() { return this.free ? 'Enseña una carta a la cámara' : 'Coloca una carta en el círculo'; }
+  /** Zona (0..1) donde está la carta encontrada sin recuadro (para el OCR de respaldo). */
+  freeRegion() {
+    const f = this.lastFound;
+    if (!f) return { x: 0.25, y: 0.1, w: 0.5, h: 0.8 };
+    const w = f.h * 63 / 88;
+    const ex = (Math.abs(Math.cos(f.ang)) * w + Math.abs(Math.sin(f.ang)) * f.h) / 2;
+    const ey = (Math.abs(Math.sin(f.ang)) * w + Math.abs(Math.cos(f.ang)) * f.h) / 2;
+    const { sw, sh, ck } = this.lastCrop;
+    return { x: (f.cx - ex) / ck / sw, y: (f.cy - ey) / ck / sh, w: (2 * ex) / ck / sw, h: (2 * ey) / ck / sh };
+  }
   pause(v) { this.paused = v; }
 
   /** Empieza de cero (p. ej. al pedir el comandante). La carta que siga en el círculo no se repite. */
@@ -229,7 +243,7 @@ export class CardWatcher {
    * Si la imagen no basta (carta muy nueva, reflejo fuerte…), pide ayuda al OCR.
    */
   async imageTick(worker) {
-    const region = this.getRegion();
+    const region = this.free ? { x: 0, y: 0, w: 1, h: 1 } : this.getRegion();
     // Zona algo mayor que el círculo (la carta puede sobresalir). Si la carta no se
     // reconoce, cada lectura prueba un encuadre distinto: con la imagen quieta,
     // repetir lo mismo daría siempre el mismo resultado.
@@ -239,12 +253,12 @@ export class CardWatcher {
     // [margen, alto, desplazamiento x, y, inclinación supuesta de la cámara (0 = cenital)]
     const V = [[0.2, 200, 0, 0, 0], [0.12, 230, 0, 0, 0], [0.3, 210, 0, 0, 0.2], [0.3, 190, 0, 0, 0], [0.2, 240, 0.03, 0.02, 0],
       [0.3, 210, 0, 0, 0.35], [0.16, 210, -0.03, -0.02, 0], [0.35, 220, 0, 0, 0.5], [0.3, 220, 0, 0.03, 0.12]];
-    if (!this.hint) this.variant = ((this.variant || 0) + 1) % V.length;
-    const vv = this.hint ? (this.hintV || V[0]) : V[this.variant];
+    if (!this.hint && !this.free) this.variant = ((this.variant || 0) + 1) % V.length;
+    const vv = this.free ? [0, 200, 0, 0, 0] : this.hint ? (this.hintV || V[0]) : V[this.variant];
     const [m, gh, ox, oy] = vv;
     this.curV = vv;
     // Zona a leer: con la mesa en perspectiva es un cuadrilátero (se endereza antes de reconocer).
-    let q = this.getQuad ? this.getQuad(m, ox, oy) : null;
+    let q = this.getQuad && !this.free ? this.getQuad(m, ox, oy) : null;
     const tilt = vv[4] || 0;
     if (tilt && !this.perspSet) {
       // Sin perspectiva ajustada: suponemos la cámara inclinada (el fondo de la imagen se ve más
@@ -275,7 +289,8 @@ export class CardWatcher {
     // Recorte de la zona (≤ 560 px de alto) → al worker
     const r = regionToVideo(this.video, rect);
     if (!r.sw || !r.sh) return;
-    const ck = Math.min(1, 560 / r.sh);
+    const ck = Math.min(1, (this.free ? 640 : 560) / r.sh);
+    this.lastCrop = { sw: r.sw, sh: r.sh, ck };
     const crop = this.crop || (this.crop = document.createElement('canvas'));
     crop.width = Math.max(8, Math.round(r.sw * ck));
     crop.height = Math.max(8, Math.round(r.sh * ck));
@@ -298,6 +313,7 @@ export class CardWatcher {
     }
     const out = await analyze(img, {
       gh, hint: this.hint, altFrom: this.hint ? 0 : this.altTurn, altCount: this.hint ? 0 : 2, encAbove: IMG.instant, quad, aspect, debug: !!window.__visionDebugImg,
+      ...(this.free ? { find: true, findHint: this.findHint || null, findPick: this.findPick || 0 } : {}),
     });
     if (out && out.dbg && window.__visionDebugImg) window.__visionDebugImg({ ...out.dbg, v: vv, quad });
     if (!out) return;
@@ -309,6 +325,7 @@ export class CardWatcher {
       : res0;
     if (window.__visionDebug) window.__visionDebug({ image: true, loc, res });
     const present = res && res.d <= IMG.present;
+    if (this.free) this.lastFound = out.found || null;
     let sure = present && (res.d <= IMG.sure || (res.d <= IMG.present && res.margin >= IMG.bigMargin));
     // ¿lo encontrado es sólo la ilustración de una carta mayor? (p. ej. parece una tierra de arte completo)
     // (con un margen grande sobre la siguiente carta no hay confusión posible)
@@ -332,6 +349,11 @@ export class CardWatcher {
     // la próxima lectura busca cerca del encuadre ajustado (mucho más rápido)
     // (sólo si está segura: si no, conviene seguir probando encuadres y propuestas distintas)
     const tracking = sure || (present && this.accepted && res.oracle === this.acceptedOracle);
+    if (this.free) {
+      // sigue la carta encontrada; si no se reconoce, prueba otra propuesta de la imagen
+      this.findHint = tracking && out.found ? out.found : null;
+      this.findPick = tracking || !out.found ? 0 : ((this.findPick || 0) + 1) % Math.min(3, out.found.n || 1);
+    }
     if (tracking && !this.hint) this.hintV = vv;
     if (!tracking) this.hintV = null;
     this.hint = tracking && res0.loc
@@ -345,20 +367,20 @@ export class CardWatcher {
       else if (++this.missing < 4) return;
       this.accepted = null;
       this.acceptedOracle = null;
-      this.onState({ phase: 'idle', text: 'Coloca una carta en el círculo' });
+      this.onState({ phase: 'idle', text: this.idleText() });
     }
     if (Date.now() - this.lastAccept < 1200) return;
     if (!present) {
       this.last = null;
       this.ocrHelp = 0;
       this.seenSince = 0;
-      this.onState({ phase: 'idle', text: 'Coloca una carta en el círculo' });
+      this.onState({ phase: 'idle', text: this.idleText() });
       return;
     }
     // Si lleva un rato viendo una carta sin reconocerla, damos una pista.
     this.seenSince ||= Date.now();
     const stuck = Date.now() - this.seenSince > 4000;
-    const readingText = stuck ? 'No la veo bien: céntrala, evita reflejos o búscala en el grimorio' : 'Leyendo…';
+    const readingText = stuck ? (this.free ? 'No la veo bien: acércala un poco, evita reflejos o búscala en el grimorio' : 'No la veo bien: céntrala, evita reflejos o búscala en el grimorio') : 'Leyendo…';
     if (sure) {
       const key = res.oracle;
       const count = this.last && this.last.key === key ? this.last.count + 1 : 1;
@@ -382,7 +404,7 @@ export class CardWatcher {
 
   async tick(worker) {
     // 1º la franja del nombre (una línea, rápido y fiable); 2º la mitad superior.
-    const region = this.getRegion();
+    const region = this.free ? this.freeRegion() : this.getRegion();
     // La carta puede ser más pequeña que el círculo (cámara lejos): cada lectura
     // prueba también un encuadre centrado más pequeño, hasta dar con ella.
     const SCALES = [1, 0.78, 0.62];
@@ -431,7 +453,7 @@ export class CardWatcher {
       if (still) { this.missing = 0; return; }
       if (++this.missing < 3) return;
       this.accepted = null;
-      this.onState({ phase: 'idle', text: 'Coloca una carta en el círculo' });
+      this.onState({ phase: 'idle', text: this.idleText() });
     }
     if (this.hold > 0) this.hold--;
     // Pausa mínima entre dos cartas.
@@ -455,7 +477,7 @@ export class CardWatcher {
     const cand = lines.find((l) => l.replace(/ /g, '').length >= 5 && l.split(' ').every((w) => w.length >= 2));
     if (!cand) {
       this.last = null;
-      this.onState({ phase: 'idle', text: 'Coloca una carta en el círculo' });
+      this.onState({ phase: 'idle', text: this.idleText() });
       return;
     }
     const count = this.last && similarity(this.last.key, cand) > 0.85 ? this.last.count + 1 : 1;

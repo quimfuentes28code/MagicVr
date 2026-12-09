@@ -286,7 +286,7 @@ function stepMode(d0, o, onBack, seed = 0, name = null) {
         h('div', { class: 'dc-progress' }, h('i', { style: { width: pct + '%' } })),
         h('span', {}, `${total}/${d.target} cartas en el mazo · quedan ${items.reduce((a, x) => a + x.n, 0)}`)),
       h('div', { class: 'dc-step' },
-        h('button', { class: 'dc-stepimg', onClick: () => it.card.oracle != null && sheet(cardInfo(it.card)) }, img ? h('img', { src: img, alt: nameOf(it.card) }) : h('div', { class: 'dc-noimg big' }, nameOf(it.card))),
+        h('button', { class: 'dc-stepimg', onClick: () => it.card.oracle != null && sheet(cardInfo(it.card, [], { price: true })) }, img ? h('img', { src: img, alt: nameOf(it.card) }) : h('div', { class: 'dc-noimg big' }, nameOf(it.card))),
         h('div', { class: 'dc-stepinfo' },
           h('span', { class: 'dc-kind' }, KIND[it.kind]),
           h('h3', {}, nameOf(it.card)),
@@ -392,7 +392,7 @@ function structureTable(t, list, withCmd = false) {
 }
 
 function cardRow(card, n, reason, onClick) {
-  return h('button', { class: 'dc-row', onClick: onClick || (() => sheet(cardInfo(card))) },
+  return h('button', { class: 'dc-row', onClick: onClick || (() => sheet(cardInfo(card, [], { price: true }))) },
     small(card.image) ? h('img', { src: small(card.image), alt: '', loading: 'lazy' }) : h('span', { class: 'dc-noimg' }),
     h('span', { class: 'dc-row-txt' }, h('b', {}, `${n}× ${nameOf(card)}`), reason ? h('small', {}, reason) : null),
     h('span', { class: 'dc-cmc' }, card.isLand ? '' : card.cmc ?? ''));
@@ -561,7 +561,7 @@ export async function openBuilder(deckId) {
     // --- el mazo
     const rows = current.sort((a, b) => (a.k === deck.commander ? -1 : b.k === deck.commander ? 1 : 0) || (a.card.isLand - b.card.isLand) || (a.card.cmc || 0) - (b.card.cmc || 0) || nameOf(a.card).localeCompare(nameOf(b.card)))
       .map((c) => h('div', { class: 'dc-deckrow' + (c.k === deck.commander ? ' cmd' : '') },
-        h('button', { class: 'dc-deckname', onClick: () => sheet(cardInfo(c.card)) }, c.k === deck.commander ? '👑 ' : '', nameOf(c.card)),
+        h('button', { class: 'dc-deckname', onClick: () => sheet(cardInfo(c.card, [], { price: true })) }, c.k === deck.commander ? '👑 ' : '', nameOf(c.card)),
         fmt === 'commander' && c.card.isLegendary && c.card.isCreature && c.k !== deck.commander ? h('button', { class: 'act small', title: 'Hacer comandante', onClick: () => { deck.commander = c.k; L.save(); render(); } }, '👑') : null,
         h('button', { class: 'act small', onClick: () => changeN(c.k, -1) }, '−'),
         h('b', {}, c.n),

@@ -10,7 +10,7 @@ import { autocomplete, findCard } from '../scryfall.js';
  * opts: { title, confirmLabel, filter(card) -> string|null, showLands }
  */
 export function openPicker(onPick, opts = {}) {
-  const { title = 'Grimorio', confirmLabel = 'Invocar esta carta', filter = null, showLands = true } = opts;
+  const { title = 'Grimorio', confirmLabel = 'Invocar esta carta', filter = null, showLands = true, price = false } = opts;
   const body = h('div', { class: 'grimoire' });
   let close;
 
@@ -29,7 +29,7 @@ export function openPicker(onPick, opts = {}) {
           h('button', { class: 'act', onClick: render }, '← Otra'),
           h('button', { class: 'act primary', disabled: !!err, onClick: () => { close(); onPick(card); } }, confirmLabel),
         ),
-      ]),
+      ], { price }),
     );
   };
 

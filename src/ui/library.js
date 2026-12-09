@@ -13,6 +13,8 @@ import { cardByOracle } from '../carddb.js';
 import { sfx } from './sfx.js';
 import { buzz } from '../native.js';
 import { creatorView, openBuilder } from './deckcreator.js';
+import { priceTag, valueLine } from './price.js';
+import { getPrice, mainPrice, euros, PRICE_NOTE } from '../prices.js';
 
 const KEY = 'mtgvr-library';
 
@@ -197,9 +199,10 @@ function deckScreen(id) {
       name,
       h('span', { class: 'lib-count' + (n === target(deck) ? ' ok' : '') }, `${n}/${target(deck)}`),
       pips(deckColors(deck))),
+    n ? h('div', { class: 'lib-value' }, valueLine(Object.values(deck.cards), 'El mazo vale')) : null,
     h('div', { class: 'lib-actions' },
       h('button', { class: 'gem small', onClick: () => scanScreen({ deckId: deck.id }) }, icon('eye'), 'Escanear cartas'),
-      h('button', { class: 'gem small bronze', onClick: () => openPicker((card) => { const k = addTo(deck.cards, card); syncCollection(deck, k); save(); toast(`${displayName(card)} añadida.`); deckScreen(id); }, { title: 'Añadir al mazo', confirmLabel: 'Añadir al mazo', showLands: true }) }, icon('grimoire'), 'Añadir buscando'),
+      h('button', { class: 'gem small bronze', onClick: () => openPicker((card) => { const k = addTo(deck.cards, card); syncCollection(deck, k); save(); toast(`${displayName(card)} añadida.`); deckScreen(id); }, { title: 'Añadir al mazo', confirmLabel: 'Añadir al mazo', showLands: true, price: true }) }, icon('grimoire'), 'Añadir buscando'),
       h('button', { class: 'gem small bronze', onClick: () => openBuilder(deck.id) }, '🧙 Creador'),
       h('button', { class: 'gem small bronze', onClick: () => deckOptions(deck) }, icon('gear'), 'Opciones')),
     cmd ? [h('h3', { class: 'lib-group' }, 'Comandante'), h('div', { class: 'deck-grid' }, cardTile(cmd, () => entrySheet(deck, deck.commander), h('span', { class: 'lib-crown' }, icon('crown'))))] : null,
@@ -237,7 +240,7 @@ function entrySheet(deck, k) {
   const refresh = () => { save(); close(); deckScreen(deck.id); };
   const canCmd = deck.format === 'commander' && e.legendary && e.creature;
   const close = sheet(h('div', {},
-    card ? cardInfo(card) : h('h3', {}, entryName(e)),
+    card ? cardInfo(card, [], { price: true }) : h('h3', {}, entryName(e)),
     h('p', { class: 'muted' }, `En este mazo: ${e.n} ${e.n === 1 ? 'copia' : 'copias'}.`),
     h('div', { class: 'row-btns' },
       h('button', { class: 'act', onClick: () => { e.n -= 1; if (e.n <= 0) { delete deck.cards[k]; if (deck.commander === k) deck.commander = null; } refresh(); } }, '−1'),
@@ -258,11 +261,11 @@ function collectionView() {
   const unique = new Set(all.map(([, e]) => e.id)).size;
   return h('div', { class: 'deck-view parchment' },
     h('div', { class: 'lib-head' },
-      h('span', {}, h('b', {}, countOf(lib.collection)), ` cartas · ${unique} distintas`),
+      h('span', {}, h('b', {}, countOf(lib.collection)), ` cartas · ${unique} distintas`, h('br'), valueLine(all.map(([, e]) => e), 'Tu colección vale')),
       h('input', { class: 'field-input lib-search', type: 'search', placeholder: 'Buscar en tu colección…', onInput: (ev) => paint(ev.target.value) })),
     h('div', { class: 'lib-actions' },
       h('button', { class: 'gem small', onClick: () => scanScreen({ collection: true }) }, icon('eye'), 'Escanear cartas'),
-      h('button', { class: 'gem small bronze', onClick: () => openPicker((card) => { addTo(lib.collection, card); save(); toast(`${displayName(card)} añadida a tu colección.`); libraryHome('coll'); }, { title: 'Añadir a la colección', confirmLabel: 'Añadir', showLands: true }) }, icon('grimoire'), 'Añadir buscando')),
+      h('button', { class: 'gem small bronze', onClick: () => openPicker((card) => { addTo(lib.collection, card); save(); toast(`${displayName(card)} añadida a tu colección.`); libraryHome('coll'); }, { title: 'Añadir a la colección', confirmLabel: 'Añadir', showLands: true, price: true }) }, icon('grimoire'), 'Añadir buscando')),
     grid,
     !all.length ? h('p', { class: 'muted', style: { marginTop: '12px' } }, 'Tu colección está vacía. Escanea tus cartas (o crea mazos: sus cartas se añaden aquí solas).') : null);
 }
@@ -274,7 +277,7 @@ function collectionSheet(k) {
   const refresh = () => { save(); close(); libraryHome('coll'); };
   const inDecks = lib.decks.filter((d) => d.cards[k]).map((d) => `${d.name} (${d.cards[k].n})`);
   const close = sheet(h('div', {},
-    card ? cardInfo(card) : h('h3', {}, entryName(e)),
+    card ? cardInfo(card, [], { price: true }) : h('h3', {}, entryName(e)),
     h('p', { class: 'muted' }, `Tienes ${e.n} ${e.n === 1 ? 'copia' : 'copias'}.` + (inDecks.length ? ` En tus mazos: ${inDecks.join(', ')}.` : '')),
     h('div', { class: 'row-btns' },
       h('button', { class: 'act', onClick: () => { e.n -= 1; if (e.n <= 0) delete lib.collection[k]; refresh(); } }, '−1'),
@@ -326,6 +329,7 @@ function scanScreen({ deckId = null, collection = false }) {
       return h('div', { class: 'scan-item' + (i === 0 ? ' last' : '') },
         e.image ? h('img', { src: e.image.replace('/normal/', '/small/'), alt: '' }) : null,
         h('span', {}, entryName(e), e.n > 1 ? h('b', {}, ' ×' + e.n) : null),
+        priceTag(e),
         i === 0 ? h('button', { class: 'act small', onClick: () => { addCard(cardOfEntry(e) || e, true); } }, '+1') : null);
     }));
   };
@@ -334,6 +338,8 @@ function scanScreen({ deckId = null, collection = false }) {
     if (deck) syncCollection(deck, k);
     save();
     history.push({ k });
+    const hk = history[history.length - 1];
+    getPrice(store[k]).then((p) => { const m = mainPrice(p); hk.v = m && m.v != null ? m.v : 0; paintValue(); });
     sfx('play');
     buzz(30);
     frame.classList.remove('flash');
@@ -343,6 +349,11 @@ function scanScreen({ deckId = null, collection = false }) {
     paintRecent();
     if (!manual) status.textContent = `Añadida: ${displayName(card)}. Quítala y pon la siguiente.`;
   };
+  const sessionValue = h('div', { class: 'scan-value', title: PRICE_NOTE });
+  const paintValue = () => {
+    const sum = history.reduce((a, x) => a + (x.v || 0), 0);
+    sessionValue.textContent = history.length ? `💶 Valor de lo añadido ahora: ${euros(sum)}` : '';
+  };
   const undo = () => {
     const last = history.pop();
     if (!last || !store[last.k]) return;
@@ -351,6 +362,7 @@ function scanScreen({ deckId = null, collection = false }) {
     save();
     paintCount();
     paintRecent();
+    paintValue();
     toast('Deshecho.');
   };
   let watcher = null;
@@ -368,9 +380,10 @@ function scanScreen({ deckId = null, collection = false }) {
       status,
       h('p', { class: 'muted' }, 'Pon las cartas en el recuadro una a una. Para otra copia de la misma carta, quítala y vuelve a ponerla.'),
       recent,
+      sessionValue,
       h('div', { class: 'row-btns' },
         h('button', { class: 'act', onClick: undo }, icon('undo'), 'Deshacer'),
-        h('button', { class: 'act', onClick: () => openPicker((card) => addCard(card, true), { title: 'Añadir a mano', confirmLabel: 'Añadir', showLands: true }) }, icon('grimoire'), 'Buscar'),
+        h('button', { class: 'act', onClick: () => openPicker((card) => addCard(card, true), { title: 'Añadir a mano', confirmLabel: 'Añadir', showLands: true, price: true }) }, icon('grimoire'), 'Buscar'),
         h('button', { class: 'act primary', onClick: exit }, 'Listo'))));
   clear(root).append(screen);
   paintCount();

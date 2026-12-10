@@ -54,6 +54,34 @@ export function sheet(content, { onClose, className = '' } = {}) {
   return close;
 }
 
+/**
+ * Visor a pantalla completa (para ver una carta en grande). Se cierra con ✕, Esc o
+ * tocando fuera. keys: { ArrowLeft: fn, ... } atajos de teclado mientras está abierto.
+ */
+export function lightbox(content, { onClose, className = '', keys = {} } = {}) {
+  const backdrop = h('div', { class: 'lightbox ' + className });
+  let close;
+  backdrop.append(h('button', { class: 'lightbox-x', 'aria-label': 'Cerrar', onClick: () => close() }, '✕'), content);
+  const onKey = (ev) => {
+    if (ev.target && /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName)) return;
+    if (ev.key === 'Escape') { ev.preventDefault(); close(); return; }
+    if (keys[ev.key]) { ev.preventDefault(); keys[ev.key](); }
+  };
+  let closed = false;
+  close = () => {
+    if (closed) return;
+    closed = true;
+    document.removeEventListener('keydown', onKey);
+    backdrop.classList.add('closing');
+    setTimeout(() => backdrop.remove(), 200);
+    onClose && onClose();
+  };
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop || e.target.classList.contains('lb-stage')) close(); });
+  document.addEventListener('keydown', onKey);
+  document.body.append(backdrop);
+  return close;
+}
+
 export function toast(text, kind = 'info', ms = 2600) {
   let box = document.querySelector('.toasts');
   if (!box) document.body.append((box = h('div', { class: 'toasts' })));

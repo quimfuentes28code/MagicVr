@@ -1614,3 +1614,20 @@ span.dc-pip { opacity: 1; width: 18px; height: 18px; cursor: default; }
 /* escáner sin recuadro: el recuadro desaparece y sólo se ve el contorno de la carta encontrada */
 .scan-screen.free .scan-frame { opacity: 0; pointer-events: none; }
 .scan-mode { align-self: flex-start; }
+
+/* Filtros de la colección */
+.lib-fbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 8px; }
+.lib-sort { flex: 1; min-width: 190px; max-width: 320px; padding: 6px 8px; }
+.lib-filters { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin-bottom: 10px; border-radius: 10px; background: rgba(90, 60, 30, .12); border: 1px solid rgba(120, 80, 30, .35); }
+.lib-filters[hidden] { display: none; }
+.lib-fgroup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.lib-flabel { font-family: var(--ui); font-size: 12px; font-weight: 700; color: #5a3a1a; min-width: 108px; }
+.lib-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.lib-chip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px; border-radius: 12px; font-family: var(--ui); font-size: 13px; color: #fff1c8; background: linear-gradient(180deg, #5a4128, #2a1b0e); border: 1px solid #a8781f; cursor: pointer; opacity: .78; }
+.lib-chip.on { opacity: 1; background: linear-gradient(180deg, #c99a3a, #7a5418); color: #1e1206; border-color: #ffe08a; box-shadow: 0 0 6px rgba(255, 210, 110, .6); }
+.lib-chip .pip { width: 12px; height: 12px; }
+.lib-shown { margin: 0 0 6px; font-size: 13px; }
+.lib-shown:empty { display: none; }
+.lib-card { position: relative; }
+.lib-price { position: absolute; left: 4px; bottom: 4px; padding: 1px 6px; border-radius: 8px; font-family: var(--ui); font-size: 12px; font-weight: 700; color: #1e1206; background: rgba(255, 225, 140, .95); box-shadow: 0 1px 3px rgba(0, 0, 0, .5); }
+.lib-price.none { background: rgba(200, 190, 170, .9); font-weight: 400; }

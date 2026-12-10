@@ -1,0 +1,93 @@
+// Filtros y orden de la colección (sin DOM, para poder probarlos).
+// Cada entrada: { name, printed, type (línea de tipo en inglés), cmc, colors, legendary, n }.
+
+export const SORTS = [
+  ['recent', 'Recién añadidas'],
+  ['name', 'Nombre (A-Z)'],
+  ['priceDesc', 'Precio: de mayor a menor'],
+  ['priceAsc', 'Precio: de menor a mayor'],
+  ['cmcAsc', 'Coste de maná: de menor a mayor'],
+  ['cmcDesc', 'Coste de maná: de mayor a menor'],
+  ['qty', 'Más copias primero'],
+];
+
+export const TYPES = [
+  ['creature', 'Criaturas', /Creature/],
+  ['instant', 'Instantáneos', /Instant/],
+  ['sorcery', 'Conjuros', /Sorcery/],
+  ['artifact', 'Artefactos', /Artifact/],
+  ['enchantment', 'Encantamientos', /Enchantment/],
+  ['planeswalker', 'Planeswalkers', /Planeswalker/],
+  ['land', 'Tierras', /Land/],
+  ['legendary', 'Legendarias', null],
+];
+
+export const COLORS = [['W', 'Blanco'], ['U', 'Azul'], ['B', 'Negro'], ['R', 'Rojo'], ['G', 'Verde'], ['C', 'Incoloras'], ['M', 'Multicolor']];
+
+// coste de maná: 0..6 y «7+» (las tierras tienen coste 0)
+export const CMCS = ['0', '1', '2', '3', '4', '5', '6', '7+'];
+
+export const PRICES = [
+  ['p0', '< 1 €', 0, 1],
+  ['p1', '1–5 €', 1, 5],
+  ['p5', '5–20 €', 5, 20],
+  ['p20', '> 20 €', 20, Infinity],
+];
+
+export const emptyFilter = () => ({ q: '', sort: 'recent', cmc: [], types: [], colors: [], prices: [] });
+export const activeCount = (f) => f.cmc.length + f.types.length + f.colors.length + f.prices.length;
+
+export const fold = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const name = (e) => e.printed || e.name || '';
+
+function typeOk(e, key) {
+  if (key === 'legendary') return !!e.legendary || /Legendary/.test(e.type || '');
+  const t = TYPES.find(([k]) => k === key);
+  return t ? t[2].test(e.type || '') : false;
+}
+function colorOk(e, key) {
+  const c = e.colors || [];
+  if (key === 'C') return c.length === 0;
+  if (key === 'M') return c.length > 1;
+  return c.includes(key);
+}
+function cmcOk(e, key) {
+  const v = Math.floor(e.cmc || 0);
+  return key === '7+' ? v >= 7 : v === +key;
+}
+
+/**
+ * Filtra y ordena. list: [[clave, entrada], …] en orden de inserción (lo más antiguo primero).
+ * priceOf(entrada) → euros o null (sin precio todavía / sin conexión).
+ * Dentro de cada grupo de filtros basta con cumplir uno (O); entre grupos, todos (Y).
+ */
+export function applyFilter(list, f, priceOf = () => null) {
+  const k = fold(f.q.trim());
+  let out = list.filter(([, e]) => {
+    if (k && !fold(e.name + ' ' + (e.printed || '')).includes(k)) return false;
+    if (f.types.length && !f.types.some((t) => typeOk(e, t))) return false;
+    if (f.colors.length && !f.colors.some((c) => colorOk(e, c))) return false;
+    if (f.cmc.length && !f.cmc.some((c) => cmcOk(e, c))) return false;
+    if (f.prices.length) {
+      const p = priceOf(e);
+      if (p == null) return false;
+      if (!f.prices.some((id) => { const r = PRICES.find(([x]) => x === id); return r && p >= r[2] && p < r[3]; })) return false;
+    }
+    return true;
+  });
+  const byName = (a, b) => name(a[1]).localeCompare(name(b[1]));
+  // sin precio, siempre al final
+  const pr = (e, desc) => { const p = priceOf(e); return p == null ? (desc ? -1 : Infinity) : p; };
+  const idx = new Map(list.map(([key], i) => [key, i]));
+  const cmp = {
+    recent: (a, b) => idx.get(b[0]) - idx.get(a[0]),
+    name: byName,
+    priceDesc: (a, b) => pr(b[1], true) - pr(a[1], true) || byName(a, b),
+    priceAsc: (a, b) => pr(a[1], false) - pr(b[1], false) || byName(a, b),
+    cmcAsc: (a, b) => (a[1].cmc || 0) - (b[1].cmc || 0) || byName(a, b),
+    cmcDesc: (a, b) => (b[1].cmc || 0) - (a[1].cmc || 0) || byName(a, b),
+    qty: (a, b) => (b[1].n || 1) - (a[1].n || 1) || byName(a, b),
+  }[f.sort] || byName;
+  out = out.slice().sort(cmp);
+  return out;
+}

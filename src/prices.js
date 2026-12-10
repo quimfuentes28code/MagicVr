@@ -67,7 +67,15 @@ export function getPrice(x) {
 }
 
 /** Precios de muchas cartas a la vez (75 por petición). Devuelve Map(scryfallId -> precio). */
-export async function getPrices(list, onProgress) {
+// las peticiones grandes van de una en una: la segunda ya encuentra los precios en caché
+let pricesQueue = Promise.resolve();
+export function getPrices(list, onProgress) {
+  const job = pricesQueue.then(() => fetchPrices(list, onProgress));
+  pricesQueue = job.catch(() => {});
+  return job;
+}
+
+async function fetchPrices(list, onProgress) {
   const out = new Map();
   const ids = [...new Set(list.map(printIdOf).filter(Boolean))];
   const todo = [];

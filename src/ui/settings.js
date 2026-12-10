@@ -5,6 +5,7 @@ import { h, clear, sheet, toast } from './dom.js';
 import { pref, setPref, resetPrefs } from '../settings.js';
 import { soundOn, setSound, sfx } from './sfx.js';
 import { musicOn, setMusic, musicVolume, setMusicVolume } from './music.js';
+import { LANGS, resolveLang } from '../translate.js';
 
 export const TABS = {
   game: '🎲 Partida',
@@ -70,6 +71,12 @@ export function openSettings({ tab = 'sound', gameExtra = null, tableTab = null,
       slider('Tamaño del texto y los botones', pref('uiScale'), 0.9, 1.3, 0.05, (v) => setPref('uiScale', v)),
       toggle('📳 Vibración', pref('vibration'), (v) => setPref('vibration', v)),
       toggle('Reducir animaciones', pref('reduceMotion'), (v) => setPref('reduceMotion', v)),
+      h('div', { class: 'field-label' }, 'Traductor de cartas'),
+      toggle('🌐 Traducir en la cámara el texto de la carta que enseñas', pref('translate'), (v) => setPref('translate', v)),
+      pref('translate') ? h('label', { class: 'slider' }, h('span', {}, 'Idioma'),
+        h('select', { class: 'field-input', onChange: (e) => setPref('translateLang', e.target.value) },
+          Object.entries(LANGS).map(([k, l]) => h('option', { value: k, selected: pref('translateLang') === k }, k === 'auto' ? `${l} (${LANGS[resolveLang('auto')]})` : l)))) : null,
+      h('p', { class: 'muted set-note' }, 'Tapa el nombre, el tipo y el texto de la carta reconocida con su traducción oficial. El español y el inglés funcionan sin conexión; los demás idiomas necesitan internet la primera vez.'),
     ],
     table: () => (tableTab ? tableTab(() => close()) : [h('p', { class: 'muted' }, 'Abre una partida para ajustar la mesa.')]),
     general: () => [

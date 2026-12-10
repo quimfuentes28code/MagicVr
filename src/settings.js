@@ -14,6 +14,8 @@ export const PREF_DEFAULTS = {
   uiScale: 1, // tamaño del texto y los botones (0.9 – 1.3)
   vibration: true,
   reduceMotion: false,
+  translate: false, // traductor de cartas en la cámara
+  translateLang: 'auto', // idioma (auto: el del sistema)
   // partida
   botSpeed: 'normal', // slow | normal | fast
   expert: false, // sin avisos de aprendiz ni explicaciones largas
@@ -27,6 +29,7 @@ const VALID = {
   effects: ['high', 'medium', 'low'],
   botSpeed: ['slow', 'normal', 'fast'],
   turnTimer: [0, 60, 120, 180, 300],
+  translateLang: ['auto', 'es', 'en', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'ru', 'zhs', 'zht'],
 };
 
 /** Limpia valores raros (guardados por versiones antiguas o a mano). */

@@ -1631,3 +1631,19 @@ span.dc-pip { opacity: 1; width: 18px; height: 18px; cursor: default; }
 .lib-card { position: relative; }
 .lib-price { position: absolute; left: 4px; bottom: 4px; padding: 1px 6px; border-radius: 8px; font-family: var(--ui); font-size: 12px; font-weight: 700; color: #1e1206; background: rgba(255, 225, 140, .95); box-shadow: 0 1px 3px rgba(0, 0, 0, .5); }
 .lib-price.none { background: rgba(200, 190, 170, .9); font-weight: 400; }
+
+/* Traductor de cartas en la cámara */
+.tr-card { position: absolute; left: 0; top: 0; transform-origin: 0 0; z-index: 23; pointer-events: none; visibility: hidden; opacity: 0; transition: opacity .2s, transform .09s linear; will-change: transform; }
+.tr-card.measuring { visibility: visible; opacity: 0; transition: none; }
+.tr-card.show.ready { visibility: visible; opacity: 1; }
+.tr-zone { position: absolute; box-sizing: border-box; overflow: hidden; color: #15100a; font-family: 'Georgia', 'Times New Roman', serif; line-height: 1.12; border-radius: 6px; background: linear-gradient(180deg, rgba(246, 239, 222, .97), rgba(232, 222, 198, .97)); box-shadow: 0 0 0 2px rgba(40, 28, 14, .55), 0 0 10px rgba(0, 0, 0, .35); }
+.tr-name, .tr-type { display: flex; align-items: center; padding: 0 12px; white-space: nowrap; font-weight: 700; }
+.tr-text { padding: 10px 14px; font-size: 34px; }
+.tr-text p { margin: 0 0 .32em; }
+.tr-text p:last-child { margin-bottom: 0; }
+.tr-sym { display: inline-flex; align-items: center; justify-content: center; min-width: 1.05em; height: 1.05em; padding: 0 .08em; margin: 0 .04em; border-radius: 50%; font: 700 .72em/1 system-ui, sans-serif; color: #111; box-shadow: 0 0 0 1px rgba(0, 0, 0, .6); vertical-align: .05em; }
+.tr-badge { position: absolute; left: 50%; bottom: -46px; transform: translateX(-50%); white-space: nowrap; padding: 4px 12px; border-radius: 14px; font: 600 22px/1.2 system-ui, sans-serif; color: #fff4d0; background: rgba(20, 12, 4, .8); border: 1px solid #c99a3a; }
+.tr-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tr-toggle.on { background: linear-gradient(180deg, #c99a3a, #7a5418); color: #1e1206; border-color: #ffe08a; }
+.tr-lang { padding: 4px 6px; max-width: 200px; }
+.tr-lang[hidden] { display: none; }

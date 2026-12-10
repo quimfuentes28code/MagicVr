@@ -5,3 +5,8 @@ project_id = "tzbkfcljrzwvttgmrrbs"
 # La app manda la clave pública (no es un JWT), así que la función no exige JWT.
 # Se protege sola: valida el código, limita por IP/usuario y el token de Discord es secreto.
 verify_jwt = false
+
+[functions.deck-review]
+# Igual que discord-voice: la app manda la clave pública. La función se protege
+# sola (límite diario por IP y por usuario, y las claves de las IA son secretos).
+verify_jwt = false

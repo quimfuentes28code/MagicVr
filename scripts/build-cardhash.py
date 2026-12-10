@@ -5,8 +5,11 @@ Genera public/cardhash.bin: la huella visual de cada ilustración de Magic
 
 Uso:  python3 scripts/build-cardhash.py [carpeta_de_trabajo]
 Necesita: Python 3 con Pillow y numpy. Descarga de Scryfall (con caché en la
-carpeta de trabajo): la lista de ilustraciones únicas, todas las impresiones
-(para la versión en español de cada ilustración) y la imagen "small" de cada una.
+carpeta de trabajo) todas las impresiones y la imagen "small" de cada ilustración
+en cada aspecto de impresión distinto (marco, borde, arte completo...), más la
+versión en español de cada ilustración.
+Se regenera sola en GitHub Actions (workflow «Huellas de cartas»): cada mes y
+cada vez que cambia este script.
 
 La huella debe calcularse EXACTAMENTE igual que en src/recognize.js.
 
@@ -81,20 +84,39 @@ SKIP = {'token', 'double_faced_token', 'art_series', 'emblem', 'vanguard', 'sche
 
 def main():
     os.makedirs(os.path.join(WORK, 'img'), exist_ok=True)
-    entries = []
-    for line in gzip.open(bulk('unique_artwork', 'ua.jsonl.gz'), 'rt'):
+    # Una entrada por ilustración Y por aspecto de impresión (marco, borde, arte
+    # completo, efectos de marco): la misma ilustración con otro marco cambia mucho
+    # la huella. Antes se usaba 'unique_artwork' (una impresión por ilustración) y se
+    # perdían dos cosas: las reimpresiones con otro marco y las ilustraciones cuya
+    # impresión elegida por Scryfall era digital (p. ej. Demonic Pact de Foundations,
+    # cuya ilustración salió antes en Amonkhet Remastered, que sólo existe en Arena).
+    best = {}
+    for line in gzip.open(bulk('all_cards', 'all.jsonl.gz'), 'rt'):
+        if '"lang":"en"' not in line:
+            continue
         c = json.loads(line)
-        if 'paper' not in c.get('games', []) or c.get('layout') in SKIP or c.get('set_type') in ('token', 'memorabilia', 'minigame'):
+        if (c.get('lang') != 'en' or c.get('digital') or 'paper' not in c.get('games', [])
+                or c.get('layout') in SKIP or c.get('set_type') in ('token', 'memorabilia', 'minigame')
+                or c.get('oversized') or c.get('image_status') in ('missing', 'placeholder')):
             continue
         faces = [c] if c.get('image_uris') else (c.get('card_faces') or [])
+        fa = bool(c.get('full_art')) or c.get('border_color') == 'borderless'
+        look = (c.get('frame'), c.get('border_color'), fa, bool(c.get('textless')),
+                tuple(sorted(c.get('frame_effects') or [])))
+        rank = (c.get('image_status') == 'highres_scan', c.get('released_at', ''))
         for fi, f in enumerate(faces):
             iu = f.get('image_uris') or {}
             oracle = c.get('oracle_id') or f.get('oracle_id')
             if not iu.get('small') or not oracle:
                 continue
-            fa = bool(c.get('full_art')) or c.get('border_color') == 'borderless'
-            entries.append({'id': c['id'], 'face': fi, 'oracle': oracle, 'ill': f.get('illustration_id') or c.get('illustration_id'), 'url': iu['small'], 'fa': fa})
-    print('ilustraciones', len(entries), flush=True)
+            ill = f.get('illustration_id') or c.get('illustration_id')
+            key = (ill or c['id'], fi, look)
+            if key in best and best[key][0] >= rank:
+                continue
+            best[key] = (rank, {'id': c['id'], 'face': fi, 'oracle': oracle, 'ill': ill, 'url': iu['small'], 'fa': fa})
+    entries = [v[1] for v in best.values()]
+    entries.sort(key=lambda e: (e['oracle'], e['id'], e['face']))
+    print('ilustraciones x aspecto de impresión', len(entries), flush=True)
 
     # impresión en español más reciente de cada ilustración
     es = {}

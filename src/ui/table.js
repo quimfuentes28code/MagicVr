@@ -1,6 +1,7 @@
 // La mesa: cámara a pantalla completa, tablero holográfico encima y el círculo
 // de invocación, donde la cámara reconoce sola las cartas que pones.
 
+import { createTranslator } from './translator.js';
 import { h, clear, append, sheet, toast, burst, floatText } from './dom.js';
 import { cardFace, cardInfo } from './cardview.js';
 import { icon } from './icons.js';
@@ -221,7 +222,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       summonStatus.textContent = text;
     },
     onCard: (card) => onCardSeen(card),
-    onOutline: (o) => drawOutline(o),
+    onOutline: (o) => { drawOutline(o); translator.update(o); },
   });
 
   // Contorno de la carta que está viendo el círculo (ámbar: leyendo; verde: reconocida).
@@ -230,6 +231,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
   const outlinePoly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
   outline.append(outlinePoly);
   screen.append(outline);
+  const translator = createTranslator(screen, video);
   function drawOutline(o) {
     if (!o) { outline.classList.remove('show'); return; }
     const v = video.getBoundingClientRect();

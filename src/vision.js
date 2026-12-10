@@ -345,7 +345,7 @@ export class CardWatcher {
           if (hq) [px, py] = applyH(hq, px, py);
           return videoToScreen(this.video, r.sx + px / ck, r.sy + py / ck);
         });
-      this.onOutline({ pts, state: this.accepted && res.oracle === this.acceptedOracle ? 'found' : sure ? 'sure' : 'reading' });
+      this.onOutline({ pts, oracle: res.oracle, state: this.accepted && res.oracle === this.acceptedOracle ? 'found' : sure ? 'sure' : 'reading' });
     } else this.onOutline(null);
     // la próxima lectura busca cerca del encuadre ajustado (mucho más rápido)
     // (sólo si está segura: si no, conviene seguir probando encuadres y propuestas distintas)

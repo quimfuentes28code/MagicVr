@@ -14,6 +14,7 @@ import { sfx } from './sfx.js';
 import { buzz } from '../native.js';
 import { creatorView, openBuilder } from './deckcreator.js';
 import { priceWithLink, valueLine } from './price.js';
+import { createTranslator, translatorControls } from './translator.js';
 import { getPrice, getPrices, printIdOf, mainPrice, euros, PRICE_NOTE } from '../prices.js';
 import { SORTS, TYPES, COLORS, CMCS, PRICES, emptyFilter, activeCount, applyFilter } from '../libfilter.js';
 
@@ -425,7 +426,9 @@ function scanScreen({ deckId = null, collection = false }) {
     toast('Deshecho.');
   };
   let watcher = null;
+  let trOff = null;
   const exit = () => {
+    if (trOff) trOff();
     if (watcher) watcher.stop();
     stopCamera();
     if (deck) deckScreen(deck.id); else libraryHome('coll');
@@ -453,6 +456,7 @@ function scanScreen({ deckId = null, collection = false }) {
       status,
       hint,
       modeBtn,
+      translatorControls(),
       recent,
       sessionValue,
       h('div', { class: 'row-btns' },
@@ -470,6 +474,8 @@ function scanScreen({ deckId = null, collection = false }) {
   };
   if (!cameraSupported()) { status.textContent = 'Este navegador no permite usar la cámara: añade las cartas con «Buscar».'; return; }
   preloadVision();
+  const translator = createTranslator(screen, video);
+  trOff = translator.destroy;
   startCamera(video).then(() => {
     watcher = new CardWatcher(video, {
       free,
@@ -477,6 +483,7 @@ function scanScreen({ deckId = null, collection = false }) {
       onCard: (card) => addCard(card),
       onState: ({ phase, text }) => { if (phase !== 'found') status.textContent = text; screen.dataset.phase = phase; },
       onOutline: (o) => {
+        translator.update(o);
         if (!o) { outline.classList.remove('show'); return; }
         const v = video.getBoundingClientRect();
         const sr = screen.getBoundingClientRect();

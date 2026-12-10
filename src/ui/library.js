@@ -298,10 +298,10 @@ function collectionView() {
     return h('div', { class: 'lib-fgroup' }, h('span', { class: 'lib-flabel' }, label), box);
   };
   const panel = h('div', { class: 'lib-filters', hidden: !activeCount(f) },
-    chips('cmc', CMCS.map((c) => [c, c]), 'Coste de maná'),
+    chips('cmc', CMCS.map((c) => [c, c]), 'Coste de maná', 'Todos'),
     chips('types', TYPES.map(([id, t]) => [id, t]), 'Tipo', 'Todas las cartas'),
-    chips('colors', COLORS.map(([id, t]) => [id, t, ['W', 'U', 'B', 'R', 'G'].includes(id) ? h('span', { class: 'pip', style: { background: manaColor(id) } }) : null]), 'Color'),
-    chips('prices', PRICES.map(([id, t]) => [id, t]), 'Precio'));
+    chips('colors', COLORS.map(([id, t]) => [id, t, ['W', 'U', 'B', 'R', 'G'].includes(id) ? h('span', { class: 'pip', style: { background: manaColor(id) } }) : null]), 'Color', 'Todos'),
+    chips('prices', PRICES.map(([id, t]) => [id, t]), 'Precio', 'Todos'));
   const countBtn = h('button', { class: 'act small', onClick: () => { panel.hidden = !panel.hidden; } });
   const clearBtn = h('button', { class: 'act small', onClick: () => {
     Object.assign(f, emptyFilter(), { q: f.q, sort: f.sort });

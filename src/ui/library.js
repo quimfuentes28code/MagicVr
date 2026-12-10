@@ -285,25 +285,27 @@ function collectionView() {
     getPrices(all.map(([, e]) => e)).then((m) => { prices = m; if (needPrice()) paint(); });
   }
   // chips de un grupo (varios a la vez: basta con cumplir uno)
-  const chips = (field, opts, label) => h('div', { class: 'lib-fgroup' },
-    h('span', { class: 'lib-flabel' }, label),
-    h('div', { class: 'lib-chips' }, opts.map(([id, text, extra]) => {
-      const b = h('button', { class: 'lib-chip' + (f[field].includes(id) ? ' on' : ''), onClick: () => {
+  // allLabel: chip «todas» (encendido cuando no hay ninguno elegido; al pulsarlo los quita)
+  const chips = (field, opts, label, allLabel = null) => {
+    const sync = () => box.querySelectorAll('.lib-chip').forEach((b) => b.classList.toggle('on', b.dataset.id ? f[field].includes(b.dataset.id) : !f[field].length));
+    const box = h('div', { class: 'lib-chips' },
+      allLabel ? h('button', { class: 'lib-chip lib-chip-all', onClick: () => { f[field] = []; sync(); saveFilter(); paint(); } }, allLabel) : null,
+      opts.map(([id, text, extra]) => h('button', { class: 'lib-chip', 'data-id': id, onClick: () => {
         f[field] = f[field].includes(id) ? f[field].filter((x) => x !== id) : [...f[field], id];
-        b.classList.toggle('on', f[field].includes(id));
-        saveFilter(); paint();
-      } }, extra || null, text);
-      return b;
-    })));
+        sync(); saveFilter(); paint();
+      } }, extra || null, text)));
+    sync();
+    return h('div', { class: 'lib-fgroup' }, h('span', { class: 'lib-flabel' }, label), box);
+  };
   const panel = h('div', { class: 'lib-filters', hidden: !activeCount(f) },
     chips('cmc', CMCS.map((c) => [c, c]), 'Coste de maná'),
-    chips('types', TYPES.map(([id, t]) => [id, t]), 'Tipo'),
+    chips('types', TYPES.map(([id, t]) => [id, t]), 'Tipo', 'Todas las cartas'),
     chips('colors', COLORS.map(([id, t]) => [id, t, ['W', 'U', 'B', 'R', 'G'].includes(id) ? h('span', { class: 'pip', style: { background: manaColor(id) } }) : null]), 'Color'),
     chips('prices', PRICES.map(([id, t]) => [id, t]), 'Precio'));
   const countBtn = h('button', { class: 'act small', onClick: () => { panel.hidden = !panel.hidden; } });
   const clearBtn = h('button', { class: 'act small', onClick: () => {
     Object.assign(f, emptyFilter(), { q: f.q, sort: f.sort });
-    panel.querySelectorAll('.lib-chip.on').forEach((b) => b.classList.remove('on'));
+    panel.querySelectorAll('.lib-chip').forEach((b) => b.classList.toggle('on', b.classList.contains('lib-chip-all')));
     saveFilter(); paint();
   } }, '✖ Quitar filtros');
   const sortSel = h('select', { class: 'field-input lib-sort', title: 'Ordenar', onChange: (ev) => { f.sort = ev.target.value; saveFilter(); paint(); } },

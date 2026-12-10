@@ -278,7 +278,7 @@ export function locateCard(g, W, H, hint = null) {
  * recuadro. g: gris W×H (~240 px de alto). hint: { cx, cy, h, ang } anterior.
  * Devuelve [{ cx, cy, h, ang, score }] de mejor a peor (propuestas distintas).
  */
-export function findCards(g, W, H, hint = null) {
+export function findCards(g, W, H, hint = null, { maxAng = 90 } = {}) {
   const { gx, gy } = sobel(g, W, H);
   const gm = new Float32Array(W * H);
   for (let i = 0; i < gm.length; i++) gm[i] = Math.hypot(gx[i], gy[i]);
@@ -331,9 +331,9 @@ export function findCards(g, W, H, hint = null) {
     for (const [v, i] of peaks.slice(0, 3)) {
       if (v < 0.35 * top) break;
       // normal del borde a i° → la carta puede estar a i° o a i−90° (vertical u horizontal)
-      for (const base of [i, i - 90]) for (const d of [-2.5, 2.5]) angles.push((base + d) * D);
+      for (const base of [i, i - 90, i + 90]) for (const d of [-2.5, 2.5]) if (Math.abs(base + d) <= maxAng) angles.push((base + d) * D);
     }
-    if (!angles.length) for (let a = -90; a < 90; a += 10) angles.push(a * D);
+    if (!angles.length) for (let a = -maxAng; a <= maxAng; a += 10) angles.push(a * D);
   }
   // integral para suavizar (caja de radio r)
   const blur = (src, r) => {
@@ -434,7 +434,7 @@ export function findCards(g, W, H, hint = null) {
     return { cx, cy, h, ang, score: best[0] };
   });
   // con pista: si la carta ya no está ahí, búsqueda completa
-  if (hint && hint.score && (!out[0] || out[0].score < 0.55 * hint.score)) return findCards(g, W, H, null);
+  if (hint && hint.score && (!out[0] || out[0].score < 0.55 * hint.score)) return findCards(g, W, H, null, { maxAng });
   return out;
 }
 
@@ -810,6 +810,87 @@ export function identify(source, loc, db = hashDb, { refine = true, altFrom = 0,
   return { i, d, d2, margin: d2 - d, oracle: db.oracle(i), loc: { cx, cy, h, ang, ax, sh } };
 }
 
+// Encuadres a probar alrededor de un rectángulo encontrado sin recuadro: el buscador
+// suele quedarse con el marco interior (≈ 10 % más pequeño y algo más arriba).
+// [escala, desplazamiento y (fracción del alto), desplazamiento x]
+const QHYP = [[1.11, 0.025, 0], [1.0, 0, 0], [1.2, 0.03, 0], [1.06, 0.012, 0]];
+
+/**
+ * Reconocimiento rápido (modo sin recuadro): parte de los rectángulos que ha
+ * encontrado findCards (en píxeles de source) y prueba pocos encuadres, con un
+ * ajuste fino corto. Unas 3 veces más rápido que identify().
+ * flip: prueba también la carta del revés.
+ */
+export function identifyQuick(source, locs, db = hashDb, { flip = false, exact = false } = {}) {
+  if (!db || !locs.length) return null;
+  const short = new Set();
+  let bestP = null;
+  let bestD = Infinity;
+  const tryP = (p) => {
+    for (const [d, i] of nearest(db, hashAt(source, p), 8, 'base')) {
+      short.add(i);
+      if (d < bestD) { bestD = d; bestP = p; }
+    }
+  };
+  const at = (L, ds, ey, ex, a) => {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const h = L.h * ds;
+    const wx = ex * h;
+    return [L.cx + wx * c - ey * h * s, L.cy + wx * s + ey * h * c, h, a, 1, 0];
+  };
+  for (const L of locs) {
+    for (const fl of flip ? [0, Math.PI] : [0]) {
+      for (const [ds, ey, ex] of exact ? [[1, 0, 0]] : QHYP) {
+        tryP(at(L, ds, ey, ex, L.ang + fl));
+        if (bestD <= 60) break;
+      }
+      if (bestD <= 60) break;
+    }
+    if (bestD <= 60) break;
+  }
+  // sin nada claro: el giro encontrado puede estar algo desviado
+  if (bestD > 75) {
+    const b = bestP;
+    for (const da of [0.045, -0.045]) tryP([b[0], b[1], b[2], b[3] + da, 1, 0]);
+  }
+  const cand = [...short];
+  const score = (p) => {
+    const q = hashAt(source, p);
+    let m = Infinity;
+    for (const i of cand) { const d = hamming(db, i, q); if (d < m) m = d; }
+    return m;
+  };
+  let p = bestP;
+  let d = bestD;
+  for (const k of [1, 0.5]) {
+    let improved = true;
+    let guard = 0;
+    while (improved && guard++ < 3 && d > 70) {
+      improved = false;
+      const w = p[2] * ASPECT;
+      const steps = [
+        [0.015 * w * k, 0, 0, 0], [-0.015 * w * k, 0, 0, 0],
+        [0, 0.015 * p[2] * k, 0, 0], [0, -0.015 * p[2] * k, 0, 0],
+        [0, 0, 0.025 * p[2] * k, 0], [0, 0, -0.025 * p[2] * k, 0],
+        [0, 0, 0, 0.03 * k], [0, 0, 0, -0.03 * k],
+      ];
+      for (const st of steps) {
+        const p2 = [p[0] + st[0], p[1] + st[1], p[2] + st[2], p[3] + st[3], 1, 0];
+        const d2 = score(p2);
+        if (d2 < d) { d = d2; p = p2; improved = true; }
+      }
+    }
+  }
+  const list = nearest(db, hashAt(source, p), 24, 'sum');
+  const [d0, i] = list[0];
+  const o = db.oracleIdx[i];
+  const other = list.find(([, j]) => db.oracleIdx[j] !== o);
+  const d2 = other ? other[0] : 2 * BITS;
+  const [cx, cy, h, ang] = p;
+  return { i, d: d0, d2, margin: d2 - d0, oracle: db.oracle(i), loc: { cx, cy, h, ang, ax: 1, sh: 0 } };
+}
+
 try {
   if (localStorage.getItem('mtgvr-debug')) window.__rec = { locateCard, identify, loadCardHash, hashFromInner, innerGray, nearest, enclosedRatio, processFrame };
 } catch { /* */ }
@@ -855,21 +936,39 @@ export function processFrame(rgba, w, h, opts, db = hashDb) {
   let hq = null;
   let found = null;
   if (opts.find) {
-    // Sin recuadro: primero se busca la carta en toda la imagen y se recorta
-    // girada alrededor de ella (queda derecha y centrada para reconocerla).
+    // Sin recuadro: se busca la carta en toda la imagen y se reconoce directamente
+    // en la imagen a resolución completa (sin enderezar ni volver a localizar).
+    // siguiendo una carta ya reconocida: se parte de su encuadre exacto (mucho más rápido)
+    if (opts.track) {
+      const res = identifyQuick(full, [opts.track], db, { exact: true });
+      if (res && res.d <= 200) {
+        res.image = db.image(res.i);
+        res.back = db.back(res.i);
+        res.spanish = db.spanish(res.i);
+        res.fullArt = db.fullArt(res.i);
+        return { dbg: null, res, loc: null, k: 1, enclosed: 0, hq: null, found: { ...res.loc, n: 1 }, times: [0, 0, Date.now() - T0] };
+      }
+    }
     const s0 = downscaleGray(full.g, w, h, 240);
     const kk = h / s0.H;
     const fh = opts.findHint ? { cx: opts.findHint.cx / kk - 0.5, cy: opts.findHint.cy / kk - 0.5, h: opts.findHint.h / kk, ang: opts.findHint.ang, score: opts.findHint.score } : null;
-    const list = findCards(s0.g, s0.W, s0.H, fh);
-    const f = list[Math.min(list.length - 1, opts.findPick || 0)];
-    if (!f) return { res: null, loc: null, k: 1, enclosed: 0, hq: null, found: null };
-    found = { cx: (f.cx + 0.5) * kk, cy: (f.cy + 0.5) * kk, h: f.h * kk, ang: f.ang, score: f.score, n: list.length };
-    const m = 0.22;
-    const Hq = found.h * (1 + 2 * m);
-    const Wq = Hq * ASPECT;
-    const c = Math.cos(found.ang);
-    const sn = Math.sin(found.ang);
-    opts = { ...opts, aspect: ASPECT, quad: [[-Wq / 2, -Hq / 2], [Wq / 2, -Hq / 2], [Wq / 2, Hq / 2], [-Wq / 2, Hq / 2]].map(([x, y]) => [found.cx + x * c - y * sn, found.cy + x * sn + y * c]) };
+    const list = findCards(s0.g, s0.W, s0.H, fh, { maxAng: opts.maxAng ?? 90 });
+    const T1 = Date.now();
+    if (!list.length) return { res: null, loc: null, k: 1, enclosed: 0, hq: null, found: null, times: [T1 - T0, 0, 0] };
+    const toFull = (f) => ({ cx: (f.cx + 0.5) * kk, cy: (f.cy + 0.5) * kk, h: f.h * kk, ang: f.ang, score: f.score });
+    const locs = list.slice(0, opts.findN || 2).map(toFull);
+    const res = identifyQuick(full, locs, db, { flip: !!opts.flip });
+    if (res) {
+      res.image = db.image(res.i);
+      res.back = db.back(res.i);
+      res.spanish = db.spanish(res.i);
+      res.fullArt = db.fullArt(res.i);
+    }
+    // el rectángulo que se sigue en la próxima lectura: el del encuadre reconocido
+    const best = res ? locs.reduce((a, l) => (Math.hypot(l.cx - res.loc.cx, l.cy - res.loc.cy) < Math.hypot(a.cx - res.loc.cx, a.cy - res.loc.cy) ? l : a)) : locs[0];
+    found = { ...best, n: list.length };
+    const T3 = Date.now();
+    return { dbg: null, res, loc: null, k: 1, enclosed: 0, hq: null, found, times: [T1 - T0, 0, T3 - T1] };
   }
   if (opts.quad) {
     const q = opts.quad;

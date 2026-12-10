@@ -18,13 +18,26 @@ export function priceTag(x, onValue = null) {
 }
 
 /** Enlace a la página de la carta en Cardmarket (en español). */
-export const cmUrl = (u) => (u ? u.replace('cardmarket.com/en/', 'cardmarket.com/es/') : null);
+// Sin los parámetros de seguimiento (referrer=scryfall, utm_…): con ellos la protección
+// anti-bots de Cardmarket bloquea a veces la visita («Sorry, you have been blocked»).
+export function cmUrl(u) {
+  if (!u) return null;
+  try {
+    const url = new URL(u);
+    const id = url.searchParams.get('idProduct');
+    url.search = id ? `?idProduct=${id}` : '';
+    url.pathname = url.pathname.replace(/^\/en\//, '/es/');
+    return url.toString();
+  } catch { return u.replace('cardmarket.com/en/', 'cardmarket.com/es/').split('&referrer')[0]; }
+}
+/** Búsqueda de la carta por nombre en Cardmarket (alternativa si la ficha falla). */
+export const cmSearch = (name) => `https://www.cardmarket.com/es/Magic/Products/Search?searchString=${encodeURIComponent(name)}`;
 // en la app de Android, abrir en el navegador del móvil (no dentro de la app)
 const ext = (e) => { if (isNative()) { e.preventDefault(); window.open(e.currentTarget.href, '_system'); } };
 
 /** Precio con el enlace directo a Cardmarket debajo (panel del escáner). */
 export function priceWithLink(x) {
-  const link = h('a', { class: 'price-link', target: '_blank', rel: 'noopener', hidden: true, onClick: ext }, 'Cardmarket ↗');
+  const link = h('a', { class: 'price-link', target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer', hidden: true, onClick: ext }, 'Cardmarket ↗');
   const tag = priceTag(x, (v, p) => { if (p && p.url) { link.href = cmUrl(p.url); link.hidden = false; } });
   return h('span', { class: 'price-stack' }, tag, link);
 }
@@ -40,7 +53,8 @@ export function priceBlock(x) {
       h('div', { class: 'price-row' },
         h('span', { class: 'price-main' }, '💶 ', p.eur != null ? euros(p.eur) : p.usd != null ? `${p.usd.toLocaleString('es-ES', { minimumFractionDigits: 2 })} $` : '—'),
         p.eurFoil != null ? h('span', { class: 'price-foil' }, `✨ foil ${euros(p.eurFoil)}`) : null,
-        p.url ? h('a', { class: 'act small', href: cmUrl(p.url), target: '_blank', rel: 'noopener', onClick: ext }, 'Ver en Cardmarket ↗') : null),
+        p.url ? h('a', { class: 'act small', href: cmUrl(p.url), target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer', onClick: ext }, 'Ver en Cardmarket ↗') : null,
+        x.name ? h('a', { class: 'price-alt', href: cmSearch(x.name), target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer', onClick: ext }, 'o buscarla por nombre') : null),
       h('small', { class: 'muted' }, (p.other ? 'Precio de otra edición (esta no tiene). ' : p.set ? `Edición: ${p.set}. ` : '') + PRICE_NOTE));
   });
   return box;

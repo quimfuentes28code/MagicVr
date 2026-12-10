@@ -272,9 +272,10 @@ function collectionView() {
   const paint = () => {
     const list = applyFilter(all, f, priceOf);
     const showP = needPrice();
+    const order = list.map(([key]) => key);
     clear(grid).append(...list.map(([key, e]) => {
       const p = showP ? priceOf(e) : null;
-      return cardTile(e, () => collectionSheet(key), showP ? h('span', { class: 'lib-price' + (p == null ? ' none' : '') }, p != null ? euros(p) : prices ? 's/p' : '…') : null);
+      return cardTile(e, () => collectionSheet(key, order), showP ? h('span', { class: 'lib-price' + (p == null ? ' none' : '') }, p != null ? euros(p) : prices ? 's/p' : '…') : null);
     }));
     const filtered = list.length !== all.length;
     shown.textContent = filtered ? `Mostrando ${list.length} de ${all.length} cartas distintas.` + (needPrice() && !prices ? ' Cargando precios…' : '') : '';
@@ -327,19 +328,66 @@ function collectionView() {
     !all.length ? h('p', { class: 'muted', style: { marginTop: '12px' } }, 'Tu colección está vacía. Escanea tus cartas (o crea mazos: sus cartas se añaden aquí solas).') : null);
 }
 
-function collectionSheet(k) {
-  const e = lib.collection[k];
-  if (!e) return;
-  const card = cardOfEntry(e);
-  const refresh = () => { save(); close(); libraryHome('coll'); };
-  const inDecks = lib.decks.filter((d) => d.cards[k]).map((d) => `${d.name} (${d.cards[k].n})`);
-  const close = sheet(h('div', {},
-    card ? cardInfo(card, [], { price: true }) : h('h3', {}, entryName(e)),
-    h('p', { class: 'muted' }, `Tienes ${e.n} ${e.n === 1 ? 'copia' : 'copias'}.` + (inDecks.length ? ` En tus mazos: ${inDecks.join(', ')}.` : '')),
-    h('div', { class: 'row-btns' },
-      h('button', { class: 'act', onClick: () => { e.n -= 1; if (e.n <= 0) delete lib.collection[k]; refresh(); } }, '−1'),
-      h('button', { class: 'act', onClick: () => { e.n += 1; refresh(); } }, '+1'),
-      lib.decks.length ? h('button', { class: 'act primary', onClick: () => { close(); addToDeckSheet(e); } }, 'Añadir a un mazo') : null)));
+/**
+ * Ficha de una carta de la colección. keys: el orden de la lista que se está viendo
+ * (con filtros y orden): con ‹ › (o las flechas del teclado o deslizando) se pasa a la
+ * anterior / siguiente sin cerrar la ficha.
+ */
+function collectionSheet(k, keys = null) {
+  if (!lib.collection[k]) return;
+  keys = (keys || [k]).filter((x) => lib.collection[x]);
+  let idx = Math.max(0, keys.indexOf(k));
+  let changed = false;
+  const body = h('div', { class: 'coll-sheet' });
+  const go = (d) => {
+    if (keys.length < 2) return;
+    idx = (idx + d + keys.length) % keys.length;
+    render(d);
+  };
+  function render(dir = 0) {
+    const key = keys[idx];
+    const e = lib.collection[key];
+    if (!e) { keys.splice(idx, 1); if (!keys.length) { close(); return; } idx %= keys.length; render(); return; }
+    const card = cardOfEntry(e);
+    const inDecks = lib.decks.filter((d) => d.cards[key]).map((d) => `${d.name} (${d.cards[key].n})`);
+    const setN = (n) => {
+      changed = true;
+      e.n = n;
+      if (e.n <= 0) { delete lib.collection[key]; save(); keys.splice(idx, 1); if (!keys.length) { close(); return; } idx %= keys.length; render(); return; }
+      save();
+      render();
+    };
+    clear(body).append(
+      keys.length > 1 ? h('div', { class: 'coll-nav' },
+        h('button', { class: 'act coll-prev', title: 'Anterior (←)', onClick: () => go(-1) }, '‹ Anterior'),
+        h('span', { class: 'muted' }, `${idx + 1} / ${keys.length}`),
+        h('button', { class: 'act coll-next', title: 'Siguiente (→)', onClick: () => go(1) }, 'Siguiente ›')) : null,
+      h('div', { class: 'coll-card' + (dir > 0 ? ' from-right' : dir < 0 ? ' from-left' : '') },
+        card ? cardInfo(card, [], { price: true }) : h('h3', {}, entryName(e)),
+        h('p', { class: 'muted' }, `Tienes ${e.n} ${e.n === 1 ? 'copia' : 'copias'}.` + (inDecks.length ? ` En tus mazos: ${inDecks.join(', ')}.` : '')),
+        h('div', { class: 'row-btns' },
+          h('button', { class: 'act', onClick: () => setN(e.n - 1) }, '−1'),
+          h('button', { class: 'act', onClick: () => setN(e.n + 1) }, '+1'),
+          lib.decks.length ? h('button', { class: 'act primary', onClick: () => { close(); addToDeckSheet(e); } }, 'Añadir a un mazo') : null)));
+  }
+  // flechas del teclado y deslizar con el dedo
+  const onKey = (ev) => {
+    if (ev.target && /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName)) return;
+    if (ev.key === 'ArrowLeft') { ev.preventDefault(); go(-1); } else if (ev.key === 'ArrowRight') { ev.preventDefault(); go(1); }
+  };
+  let tx = null;
+  let ty = 0;
+  body.addEventListener('touchstart', (ev) => { const t = ev.touches[0]; tx = t.clientX; ty = t.clientY; }, { passive: true });
+  body.addEventListener('touchend', (ev) => {
+    if (tx == null) return;
+    const t = ev.changedTouches[0];
+    const dx = t.clientX - tx;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(t.clientY - ty)) go(dx < 0 ? 1 : -1);
+    tx = null;
+  });
+  document.addEventListener('keydown', onKey);
+  const close = sheet(body, { onClose: () => { document.removeEventListener('keydown', onKey); if (changed) libraryHome('coll'); } });
+  render();
 }
 
 function addToDeckSheet(e) {

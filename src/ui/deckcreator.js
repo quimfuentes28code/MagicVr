@@ -8,7 +8,9 @@
 import { h, clear, sheet, toast, manaColor } from './dom.js';
 import { icon } from './icons.js';
 import { cardInfo } from './cardview.js';
-import { cardDbReady, loadCardDb, cardByName } from '../carddb.js';
+import { cardDbReady, loadCardDb, cardByName, searchNames } from '../carddb.js';
+import { answerGeneral } from '../assistant.js';
+import { getPrices, printIdOf, mainPrice } from '../prices.js';
 import { buildDeck, suggestCards, deckAdvice, poolFrom, playable, THEME_ES, COLORS, BASICS, tribeEs, TEMPLATES, templateById, collectionReport, templateCoverage, canBeCommander, TYPE_ES, FUNC_ES } from '../deckbuilder.js';
 import { libApi as L } from './library.js';
 import { chatTurn, newChat, chatDeckName, SUGGESTIONS } from '../deckchat.js';
@@ -129,6 +131,22 @@ function chatBanner() {
 
 let chat = null; // { mem, log: [{ who, lines, deck, cards, chips, saved }] }
 
+/** Lo que necesita el asistente para las preguntas generales. */
+function generalCtx() {
+  L.reload();
+  const entries = Object.values(L.lib.collection).map((entry) => ({ entry, card: L.cardOfEntry(entry) })).filter((x) => x.card);
+  return {
+    entries,
+    decks: L.lib.decks,
+    online: typeof navigator === 'undefined' || navigator.onLine !== false,
+    prices: async (list) => {
+      const map = await getPrices(list);
+      return list.map((e) => { const m = mainPrice(map.get(printIdOf(e))); return m ? m.v : null; });
+    },
+    findCard: (name) => cardByName(name) || (searchNames(name, 1)[0] ? cardByName(searchNames(name, 1)[0]) : null),
+  };
+}
+
 export function openChat() {
   if (!chat) chat = { mem: newChat(mode), log: [{ who: 'bot', lines: ['¡Hola! Soy tu asistente de mazos. Dime qué mazo quieres y lo monto con las cartas de tu colección, sin internet.', 'Por ejemplo: «Hazme un mazo azul y blanco, lo más guarro posible», «Un Commander con fichas» o «¿Qué comandantes tengo?». Escribe «ayuda» para ver todo lo que entiendo.'], chips: SUGGESTIONS }] };
   chat.mem.mode = chat.mem.mode || mode;
@@ -144,8 +162,10 @@ export function openChat() {
     paint();
     if (!(await ready())) { wait.lines = ['No se pudo cargar la base de cartas.']; wait.wait = false; paint(); return; }
     await new Promise((r) => setTimeout(r, 30)); // deja pintar «Pensando…»
-    let res;
-    try { res = chatTurn(text, chat.mem, myPool()); } catch (e) { console.error(e); res = { lines: ['Algo ha fallado al montar el mazo. Prueba a pedírmelo de otra forma.'] }; }
+    let res = null;
+    // preguntas generales (colección, precios, cartas, reglas); si no, mazos
+    try { res = await answerGeneral(text, generalCtx()); } catch (e) { console.error(e); res = null; }
+    try { res = res || chatTurn(text, chat.mem, myPool()); } catch (e) { console.error(e); res = { lines: ['Algo ha fallado al montar el mazo. Prueba a pedírmelo de otra forma.'] }; }
     Object.assign(wait, res, { wait: false });
     if (res.steps && res.deck) { paint(); setTimeout(() => stepMode(res.deck, optsOf(res.deck), () => openChat(), chat.mem.seed), 700); return; }
     if (res.save && res.deck) {
@@ -178,7 +198,7 @@ export function openChat() {
   };
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
   screen('Asistente de mazos', () => L.home('creator'),
-    h('p', { class: 'muted set-note' }, 'Funciona sin conexión: entiende colores (también Azorius, Izzet, Golgari…), Duelo o Commander, estilo, tribus, temas y «más / sin» cada cosa. «Lo más guarro posible» activa el modo competitivo. Solo usa cartas de tu colección.'),
+    h('p', { class: 'muted set-note' }, 'Monta mazos y responde preguntas sobre tu colección («¿cuánto suman mis cartas de 1 a 5 €?»), cartas («¿qué hace Relámpago?») y reglas («¿qué es arrollar?»). Funciona sin conexión salvo los precios. Entiende colores (también Azorius, Izzet, Golgari…), Duelo o Commander, estilo, tribus, temas y «más / sin» cada cosa. «Lo más guarro posible» activa el modo competitivo. Solo usa cartas de tu colección.'),
     list,
     h('div', { class: 'dc-chatbar' }, input,
       h('button', { class: 'gem small', onClick: () => send() }, 'Enviar'),
@@ -394,7 +414,7 @@ function structureTable(t, list, withCmd = false) {
 function cardRow(card, n, reason, onClick) {
   return h('button', { class: 'dc-row', onClick: onClick || (() => sheet(cardInfo(card, [], { price: true }))) },
     small(card.image) ? h('img', { src: small(card.image), alt: '', loading: 'lazy' }) : h('span', { class: 'dc-noimg' }),
-    h('span', { class: 'dc-row-txt' }, h('b', {}, `${n}× ${nameOf(card)}`), reason ? h('small', {}, reason) : null),
+    h('span', { class: 'dc-row-txt' }, h('b', {}, n ? `${n}× ${nameOf(card)}` : nameOf(card)), reason ? h('small', {}, reason) : null),
     h('span', { class: 'dc-cmc' }, card.isLand ? '' : card.cmc ?? ''));
 }
 

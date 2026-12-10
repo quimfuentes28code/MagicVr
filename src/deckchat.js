@@ -267,6 +267,8 @@ const HELP = [
   '• «Agresivo rojo y verde» · «Control Dimir» · «Mono negro de zombis»',
   '• Después: «más eliminación», «sin contrahechizos», «cámbialo a rojo», «otra versión», «guárdalo»',
   '• Preguntas: «¿Qué comandantes tengo?», «¿Cuántas cartas rojas tengo?», «¿Qué cartas de robo tengo?», «¿Qué colores me recomiendas?»',
+  '• Tu colección: «¿Cuánto suman mis cartas de entre 1 y 5 €?», «¿Cuál es mi carta más cara?», «¿Cuánto vale Sol Ring?», «¿Tengo Contrahechizo?», «¿Cuál es mi coste medio de maná?», «¿Qué mazos tengo?»',
+  '• Cartas y reglas: «¿Qué hace Relámpago?», «¿Qué es arrollar?», «¿Cómo funciona el daño de comandante?», «¿Qué es el mulligan?», «Fases del turno»',
   'Entiendo colores (también Azorius, Izzet, Golgari, Esper, Jund…), Duelo o Commander, estilo, tribus, temas (fichas, cementerio, voladores, artefactos…) y la estructura 10/10/10 u 8×8.',
 ];
 
@@ -335,7 +337,7 @@ function answerQuestion(r, pool, mem) {
     };
   }
   const rep = collectionReport(pool, fmt);
-  return { lines: [`Tienes ${rep.total} cartas utilizables (${rep.distinct} distintas). No he entendido bien la pregunta: prueba con «¿Qué comandantes tengo?», «¿Cuántas cartas rojas tengo?» o «¿Qué cartas de robo tengo?».`] };
+  return { lines: [`Tienes ${rep.total} cartas utilizables (${rep.distinct} distintas). No he entendido bien la pregunta. Puedo responder sobre tu colección («¿Cuál es mi carta más cara?», «¿Cuántas cartas rojas tengo?»), sobre cartas («¿Qué hace Relámpago?») y reglas («¿Qué es arrollar?»). Escribe «ayuda» para ver más ejemplos.`] };
 }
 
 /** Un nuevo estado de conversación. */
@@ -400,4 +402,6 @@ export const SUGGESTIONS = [
   'Un mazo rojo y verde de 60 cartas con 24 tierras, 22 criaturas y 14 hechizos, carta a carta',
   '¿Qué colores me recomiendas?',
   '¿Cuántas cartas rojas tengo?',
+  '¿Cuál es mi carta más cara?',
+  '¿Qué es arrollar?',
 ];

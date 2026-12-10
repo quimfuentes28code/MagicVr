@@ -76,7 +76,7 @@ export function preloadVision() {
 // Umbrales del reconocimiento por imagen (calibrados con el banco de pruebas).
 // d: bits distintos de 660 (las dos huellas sumadas). Calibrado con el banco de pruebas:
 // el 98 % de los aciertos por debajo de ~170 y los fallos por encima de ~209.
-export const IMG = { present: 200, sure: 170, bigMargin: 80, instant: 110, instantMargin: 40, enclosed: 0.8 };
+export const IMG = { present: 200, sure: 170, bigMargin: 80, instant: 110, instantMargin: 40, enclosed: 0.8, freeInstant: 140, freeInstantMargin: 60 };
 
 /** Carta (con la imagen de SU edición) a partir del resultado del reconocimiento. */
 function cardFromResult(res) {
@@ -186,14 +186,14 @@ export class CardWatcher {
     if (this.running) return;
     this.running = true;
     this.onState({ phase: 'loading', text: 'Despertando el ojo arcano…' });
-    let worker;
-    try {
-      worker = await ocrWorker((st, p) => this.onState({ phase: 'loading', text: `Despertando el ojo arcano… ${Math.round(p * 100)}%` }));
-    } catch (e) {
-      this.running = false;
-      this.onState({ phase: 'error', text: 'No se pudo cargar el reconocimiento de cartas.' });
-      return;
-    }
+    // El OCR (lento de cargar) sólo hace falta de respaldo: se carga en segundo plano y
+    // el reconocimiento por imagen empieza en cuanto está la base de huellas.
+    let worker = null;
+    const ocr = ocrWorker((st, p) => { if (!imageReady()) this.onState({ phase: 'loading', text: `Despertando el ojo arcano… ${Math.round(p * 100)}%` }); })
+      .then((w) => { worker = w; }, () => {});
+    startWorker();
+    while (this.running && !worker && !(imageReady() && cardDbReady())) await sleep(150);
+    if (!this.running) return;
     this.onState({ phase: 'idle', text: this.idleText() });
     while (this.running) {
       if (this.paused || !this.video.videoWidth) {
@@ -207,10 +207,11 @@ export class CardWatcher {
           await this.imageTick(worker);
           this.tickMs = performance.now() - t0;
           if (window.__visionDebug) window.__visionDebug({ tickMs: this.tickMs });
-          // a unos 8 por segundo como mucho (deja respirar al móvil)
-          await sleep(Math.max(30, 120 - (performance.now() - t0)));
+          // a unos 8-12 por segundo como mucho (deja respirar al móvil)
+          await sleep(Math.max(20, (this.free ? 85 : 120) - (performance.now() - t0)));
           continue;
         }
+        if (!worker) { await ocr; if (!worker) { await sleep(300); continue; } }
         await this.tick(worker);
       } catch (e) {
         if (window.__visionDebug) window.__visionDebug({ error: String(e && e.stack || e) });
@@ -221,7 +222,7 @@ export class CardWatcher {
   }
 
   stop() { this.running = false; }
-  setFree(v) { this.free = !!v; this.hint = null; this.hintV = null; this.findHint = null; this.onState({ phase: 'idle', text: this.idleText() }); }
+  setFree(v) { this.free = !!v; this.hint = null; this.hintV = null; this.track = null; this.onState({ phase: 'idle', text: this.idleText() }); }
   idleText() { return this.free ? 'Enseña una carta a la cámara' : 'Coloca una carta en el círculo'; }
   /** Zona (0..1) donde está la carta encontrada sin recuadro (para el OCR de respaldo). */
   freeRegion() {
@@ -289,7 +290,7 @@ export class CardWatcher {
     // Recorte de la zona (≤ 560 px de alto) → al worker
     const r = regionToVideo(this.video, rect);
     if (!r.sw || !r.sh) return;
-    const ck = Math.min(1, (this.free ? 640 : 560) / r.sh);
+    const ck = Math.min(1, (this.free ? 720 : 560) / r.sh);
     this.lastCrop = { sw: r.sw, sh: r.sh, ck };
     const crop = this.crop || (this.crop = document.createElement('canvas'));
     crop.width = Math.max(8, Math.round(r.sw * ck));
@@ -313,7 +314,7 @@ export class CardWatcher {
     }
     const out = await analyze(img, {
       gh, hint: this.hint, altFrom: this.hint ? 0 : this.altTurn, altCount: this.hint ? 0 : 2, encAbove: IMG.instant, quad, aspect, debug: !!window.__visionDebugImg,
-      ...(this.free ? { find: true, findHint: this.findHint || null, findPick: this.findPick || 0 } : {}),
+      ...(this.free ? { find: true, maxAng: 50, track: this.track || null, flip: !this.track && (this.flipTurn = ((this.flipTurn || 0) + 1) % 3) === 0 } : {}),
     });
     if (out && out.dbg && window.__visionDebugImg) window.__visionDebugImg({ ...out.dbg, v: vv, quad });
     if (!out) return;
@@ -329,7 +330,7 @@ export class CardWatcher {
     let sure = present && (res.d <= IMG.sure || (res.d <= IMG.present && res.margin >= IMG.bigMargin));
     // ¿lo encontrado es sólo la ilustración de una carta mayor? (p. ej. parece una tierra de arte completo)
     // (con un margen grande sobre la siguiente carta no hay confusión posible)
-    if (sure && res.d > IMG.instant && res.margin < 80 && enclosed > IMG.enclosed) sure = false;
+    if (sure && !this.free && res.d > IMG.instant && res.margin < 80 && enclosed > IMG.enclosed) sure = false;
     // contorno de la carta en pantalla (esquinas en coordenadas relativas)
     if (present && res.loc) {
       // esquinas de la carta en la imagen analizada (enderezada si hay perspectiva) → vídeo → pantalla
@@ -350,13 +351,12 @@ export class CardWatcher {
     // (sólo si está segura: si no, conviene seguir probando encuadres y propuestas distintas)
     const tracking = sure || (present && this.accepted && res.oracle === this.acceptedOracle);
     if (this.free) {
-      // sigue la carta encontrada; si no se reconoce, prueba otra propuesta de la imagen
-      this.findHint = tracking && out.found ? out.found : null;
-      this.findPick = tracking || !out.found ? 0 : ((this.findPick || 0) + 1) % Math.min(3, out.found.n || 1);
+      // sigue la carta reconocida desde su encuadre exacto (la próxima lectura es casi gratis)
+      this.track = tracking && res0.loc ? res0.loc : null;
     }
     if (tracking && !this.hint) this.hintV = vv;
     if (!tracking) this.hintV = null;
-    this.hint = tracking && res0.loc
+    this.hint = tracking && res0.loc && !this.free
       ? { cx: res0.loc.cx / k - 0.5, cy: res0.loc.cy / k - 0.5, h: res0.loc.h / k, ang: res0.loc.ang, score: loc.score }
       : null;
 
@@ -369,7 +369,7 @@ export class CardWatcher {
       this.acceptedOracle = null;
       this.onState({ phase: 'idle', text: this.idleText() });
     }
-    if (Date.now() - this.lastAccept < 1200) return;
+    if (Date.now() - this.lastAccept < (this.free ? 700 : 1200)) return;
     if (!present) {
       this.last = null;
       this.ocrHelp = 0;
@@ -387,7 +387,10 @@ export class CardWatcher {
       this.last = { key, count };
       const again = Date.now() - (this.recent.get(key) || 0) < 2500;
       // muy clara: a la primera; si no, dos lecturas seguidas iguales
-      if ((count >= 2 || (res.d <= IMG.instant && res.margin >= IMG.instantMargin)) && !again) {
+      const instant = this.free
+        ? res.d <= IMG.freeInstant && res.margin >= IMG.freeInstantMargin
+        : res.d <= IMG.instant && res.margin >= IMG.instantMargin;
+      if ((count >= 2 || instant) && !again) {
         const card = cardFromResult(res);
         if (card) return this.accept(card, key);
       }
@@ -398,8 +401,10 @@ export class CardWatcher {
     this.onState({ phase: 'reading', text: readingText });
     // (la imagen casi siempre basta: el OCR sólo entra si tras ~1,5 s sigue sin saberse,
     // p. ej. una carta más nueva que la base de huellas)
+    // (sin recuadro el OCR es lento y frena la imagen: sólo si lleva ~3 s sin saberse)
     this.ocrHelp = (this.ocrHelp || 0) + 1;
-    if (this.ocrHelp > 10 && this.ocrHelp % 4 === 0) await this.tick(worker);
+    if (!worker) return;
+    if (this.free ? (Date.now() - this.seenSince > 3000 && this.ocrHelp % 8 === 0) : (this.ocrHelp > 10 && this.ocrHelp % 4 === 0)) await this.tick(worker);
   }
 
   async tick(worker) {

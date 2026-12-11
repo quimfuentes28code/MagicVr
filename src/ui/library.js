@@ -14,6 +14,7 @@ import { sfx } from './sfx.js';
 import { buzz } from '../native.js';
 import { creatorView, openBuilder, reviewSavedDeck } from './deckcreator.js';
 import { reviewEnabled } from '../deckreview.js';
+import { statsView, missingSheet, missingOf, playtest, importDialog } from './libextra.js';
 import { priceWithLink, valueLine } from './price.js';
 import { createTranslator, translatorControls } from './translator.js';
 import { getPrice, getPrices, printIdOf, mainPrice, euros, PRICE_NOTE } from '../prices.js';
@@ -158,8 +159,9 @@ function libraryHome(tab = 'decks') {
   const tabs = h('div', { class: 'book-tabs' },
     h('button', { class: 'sigil-opt' + (tab === 'decks' ? ' on' : ''), onClick: () => libraryHome('decks') }, icon('cards'), `Mis mazos (${lib.decks.length})`),
     h('button', { class: 'sigil-opt' + (tab === 'coll' ? ' on' : ''), onClick: () => libraryHome('coll') }, icon('book'), `Mi colección (${countOf(lib.collection)})`),
-    h('button', { class: 'sigil-opt' + (tab === 'creator' ? ' on' : ''), onClick: () => libraryHome('creator') }, '🧙 Creador de mazos'));
-  const body = tab === 'decks' ? decksView() : tab === 'creator' ? creatorView() : collectionView();
+    h('button', { class: 'sigil-opt' + (tab === 'creator' ? ' on' : ''), onClick: () => libraryHome('creator') }, '🧙 Creador de mazos'),
+    h('button', { class: 'sigil-opt' + (tab === 'stats' ? ' on' : ''), onClick: () => libraryHome('stats') }, '📊 Estadísticas'));
+  const body = tab === 'decks' ? decksView() : tab === 'creator' ? creatorView() : tab === 'stats' ? statsView() : collectionView();
   clear(root).append(shell('Biblioteca', goBack, h('div', { class: 'book', 'data-size': tileSize }, tabs, body)));
 }
 
@@ -177,6 +179,7 @@ function decksView() {
   return h('div', { class: 'deck-view parchment' },
     h('div', { class: 'lib-decks' },
       h('button', { class: 'lib-deck lib-new', onClick: createDeckDialog }, h('span', { class: 'plus' }, '+'), h('b', {}, 'Nuevo mazo'), h('span', {}, 'Escanea tus cartas una a una')),
+      h('button', { class: 'lib-deck lib-new', onClick: importDialog }, h('span', { class: 'plus' }, '📥'), h('b', {}, 'Importar mazo'), h('span', {}, 'Pega una lista de Arena, Moxfield…')),
       ...tiles),
     !lib.decks.length ? h('p', { class: 'muted', style: { marginTop: '12px' } }, 'Aún no tienes mazos. Crea uno y ve poniendo tus cartas en el círculo: cada carta reconocida se añade sola.') : null);
 }
@@ -203,6 +206,7 @@ function deckScreen(id) {
   const deck = lib.decks.find((d) => d.id === id);
   if (!deck) return libraryHome('decks');
   const n = countOf(deck.cards);
+  const missing = missingOf(deck, lib.collection);
   const groups = new Map();
   const entries = Object.entries(deck.cards).sort((a, b) => a[1].cmc - b[1].cmc || entryName(a[1]).localeCompare(entryName(b[1])));
   for (const [k, e] of entries) {
@@ -226,6 +230,8 @@ function deckScreen(id) {
       h('button', { class: 'gem small bronze', onClick: () => openPicker((card) => { const k = addTo(deck.cards, card); syncCollection(deck, k); save(); toast(`${displayName(card)} añadida.`); deckScreen(id); }, { title: 'Añadir al mazo', confirmLabel: 'Añadir al mazo', showLands: true, price: true }) }, icon('grimoire'), 'Añadir buscando'),
       h('button', { class: 'gem small bronze', onClick: () => openBuilder(deck.id) }, '🧙 Creador'),
       reviewEnabled() && n >= 10 ? h('button', { class: 'gem small bronze', onClick: () => reviewSavedDeck(deck.id) }, '🧠 Revisión IA') : null,
+      n >= 8 ? h('button', { class: 'gem small bronze', onClick: () => playtest(deck, () => deckScreen(id)) }, '🎲 Probar mano') : null,
+      missing.length ? h('button', { class: 'gem small bronze', onClick: () => missingSheet(deck) }, `🛒 Te faltan ${missing.reduce((a, x) => a + x.miss, 0)}`) : null,
       h('button', { class: 'gem small bronze', onClick: () => deckOptions(deck) }, icon('gear'), 'Opciones'),
       n ? sizeControl() : null),
     cmd ? [h('h3', { class: 'lib-group' }, 'Comandante'), h('div', { class: 'deck-grid' }, cardTile(cmd, () => entrySheet(deck, deck.commander, deckOrder), h('span', { class: 'lib-crown' }, icon('crown'))))] : null,
@@ -593,6 +599,8 @@ export const libApi = {
   reload() { lib = load(); return lib; },
   save, newDeck, addTo, keyOf, entryOf, cardOfEntry, countOf, entryName,
   deckScreen: (id) => deckScreen(id),
+  openCard: (k, keys) => collectionSheet(k, keys),
+  cardTile, target, syncCollection,
   home: (tab) => libraryHome(tab),
   get root() { return root; },
   get shell() { return shell; },

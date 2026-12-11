@@ -1744,3 +1744,47 @@ span.dc-pip { opacity: 1; width: 18px; height: 18px; cursor: default; }
 .dc-swap small { grid-column: 1; opacity: .85; }
 .dc-swap button { grid-row: 1 / span 2; grid-column: 2; }
 .dc-ai-note { font-size: 12px; margin-top: 14px; }
+
+/* ---------- biblioteca: estadísticas, álbum, lo que falta, probar mano, importar ---------- */
+.book-tabs { flex-wrap: wrap; }
+.st-view { display: flex; flex-direction: column; gap: 14px; }
+.st-top { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.st-num { text-align: center; padding: 10px 6px; border-radius: 12px; background: rgba(255, 248, 230, .5); box-shadow: inset 0 0 0 1px rgba(120, 80, 30, .3); }
+.st-num b { display: block; font-family: var(--title); font-size: clamp(20px, 3vw, 30px); color: #4a140e; }
+.st-num span { font-size: 13px; color: #6b4a22; }
+.st-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+.st-card { padding: 12px 14px; border-radius: 12px; background: rgba(255, 248, 230, .45); box-shadow: inset 0 0 0 1px rgba(120, 80, 30, .3); min-width: 0; }
+.st-card h4 { margin: 0 0 8px; font-family: var(--title); color: #4a2a12; }
+.st-wide { grid-column: 1 / -1; }
+.st-bars { display: flex; flex-direction: column; gap: 5px; }
+.st-bar { display: grid; grid-template-columns: 110px 1fr 44px 36px; align-items: center; gap: 8px; font-size: 13px; }
+.st-bar small { opacity: .7; text-align: right; }
+.st-bar b { text-align: right; }
+.st-track { position: relative; height: 10px; border-radius: 6px; background: rgba(120, 80, 30, .15); overflow: hidden; display: block; }
+.st-track i { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: linear-gradient(90deg, #b8862e, #e0b860); }
+.st-top10 { display: flex; flex-direction: column; gap: 4px; }
+.st-row { display: grid; grid-template-columns: auto 34px 1fr auto auto; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 8px; text-align: left; font-size: 14px; color: inherit; }
+.st-row:hover { background: rgba(217, 173, 85, .18); }
+.st-row img { width: 34px; border-radius: 3px; }
+.st-rank { font-family: var(--title); color: #8a6a3a; width: 18px; text-align: right; }
+.st-name { overflow: hidden; text-overflow: ellipsis; }
+.st-miss .st-row { grid-template-columns: 34px 1fr auto auto; }
+.st-album { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px; margin-top: 8px; }
+.st-set { display: grid; grid-template-columns: 28px 1fr 120px; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; text-align: left; color: inherit; background: rgba(255, 252, 240, .5); box-shadow: inset 0 0 0 1px rgba(120, 80, 30, .2); }
+.st-set:hover { box-shadow: inset 0 0 0 1px #b8862e; }
+.st-seticon { width: 26px; height: 26px; object-fit: contain; opacity: .85; }
+.st-setname { min-width: 0; display: flex; flex-direction: column; }
+.st-setname b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-setname small, .st-setpct small { font-size: 12px; opacity: .75; }
+.st-setpct { display: flex; flex-direction: column; gap: 3px; }
+.st-setgrid { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); margin-top: 10px; }
+.st-import { width: 100%; height: 38vh; font-family: ui-monospace, monospace; font-size: 13px; }
+.pt-view .pt-title { font-family: var(--title); font-size: 18px; color: #4a140e; }
+.pt-info { font-weight: 600; color: #4a2a12; }
+.pt-hand { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 12px; }
+.pt-card { position: relative; width: clamp(96px, 11.5vw, 200px); aspect-ratio: 63 / 88; border-radius: 6%; overflow: visible; transition: transform .15s; }
+.pt-card:hover { transform: translateY(-6px) scale(1.04); z-index: 2; }
+.pt-card img { width: 100%; height: 100%; border-radius: 5%; box-shadow: 0 6px 16px rgba(0, 0, 0, .45); }
+.pt-bottom { position: absolute; top: -8px; right: -8px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #4a140e; color: #f7dc8f; font-size: 16px; box-shadow: 0 2px 6px rgba(0, 0, 0, .5); }
+.pt-big img { width: 100%; max-width: 480px; display: block; margin: 0 auto; border-radius: 4.5%; }
+@media (max-width: 700px) { .st-top { grid-template-columns: repeat(2, 1fr); } .st-bar { grid-template-columns: 84px 1fr 38px 32px; } }

@@ -129,6 +129,7 @@ const SOUNDS = {
   explosion: () => { boom(); },
   turn: () => { tone(740, { dur: 0.6, type: 'triangle', vol: 0.09 }); tone(1110, { t: 0.02, dur: 0.7, vol: 0.05 }); },
   click: () => tone(1200, { dur: 0.05, type: 'square', vol: 0.04 }),
+  draw: () => noise({ dur: 0.18, vol: 0.07, from: 900, to: 3200 }),
   warn: () => { tone(300, { dur: 0.15, type: 'square', vol: 0.08 }); tone(240, { t: 0.15, dur: 0.2, type: 'square', vol: 0.08 }); },
   win: () => { [523, 659, 784, 1046].forEach((f, i) => tone(f, { t: i * 0.14, dur: 0.5, type: 'triangle', vol: 0.12 })); },
   lose: () => { [392, 330, 262].forEach((f, i) => tone(f, { t: i * 0.2, dur: 0.5, type: 'sawtooth', vol: 0.06 })); },

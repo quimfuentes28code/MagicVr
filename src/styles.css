@@ -1931,3 +1931,5 @@ body.allow-portrait .rotate-hint { display: none !important; }
 .vhand .vcard.lifting { opacity: .35; }
 .vghost { position: fixed; z-index: 950; pointer-events: none; translate: -50% -60%; rotate: -4deg; box-shadow: 0 14px 30px rgba(0, 0, 0, .7); transition: scale .12s, box-shadow .12s; }
 .vghost.drop { scale: 1.12; box-shadow: 0 0 0 3px rgba(125, 255, 154, .8), 0 18px 36px rgba(0, 0, 0, .7); }
+.vhand .vcard.fresh { animation: vdraw .5s cubic-bezier(.2, 1.3, .4, 1); }
+@keyframes vdraw { from { transform: translate(40vw, -30px) rotate(12deg) scale(.6); opacity: 0; } }

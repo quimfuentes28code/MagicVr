@@ -246,6 +246,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
     onPlay: (c) => playRecognized(c),
     canPlay: (c) => { try { const pl = player(S(), me()); return canPlayNow(c) && !(c.isLand && pl.landsPlayed >= (pl.landLimit || 1)); } catch { return false; } },
     onCount: (n) => { const el = myZones.querySelector('[data-zone="library"] .n'); if (el) el.textContent = n; },
+    choosing: () => !!ui.targeting || !!document.querySelector('.drawer-backdrop:not(.closing)') || session.state.stack.length > 0,
   }) : null;
   if (vdeck) {
     screen.classList.add('virtual');

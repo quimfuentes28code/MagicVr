@@ -14,6 +14,8 @@ import { pref, onPrefs } from '../settings.js';
 import { TablePose, project, worldToCam, pixelRay } from '../arpose.js';
 import { fitScale, videoToScreen } from '../camera.js';
 import { loadHands, detectHands, HAND_BONES, PALM } from '../hands.js';
+import { tipSeen, markSeen } from './guide.js';
+import { toast } from './dom.js';
 
 const POSE_KEY = 'mtgvr-ar-pose';
 
@@ -64,7 +66,11 @@ export function createDiorama(screen, video, { summonRect = () => null, zoom = (
   async function start() {
     if (!alive || !level()) return;
     if (!engine) {
-      if (!loadingEngine) loadingEngine = import('three').then((T) => { engine = makeEngine(T); engine.setLevel(level()); }).catch((e) => { console.warn('Decoración no disponible:', e); });
+      if (!loadingEngine) loadingEngine = import('three').then((T) => {
+        engine = makeEngine(T); engine.setLevel(level());
+        // la primera vez, un aviso corto de qué es (sin interrumpir la partida)
+        if (!tipSeen('decor')) { markSeen('decor'); setTimeout(() => toast('🌿 Decoración viva: crece sobre tu mesa y reacciona si la tocas con el dedo. Se cambia o se quita en Ajustes → Pantalla.', 'info', 7000), 1500); }
+      }).catch((e) => { console.warn('Decoración no disponible:', e); });
       await loadingEngine;
       if (!engine) return;
     }

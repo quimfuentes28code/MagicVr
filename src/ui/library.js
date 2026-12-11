@@ -183,6 +183,7 @@ function decksView() {
     h('div', { class: 'lib-decks' },
       h('button', { class: 'lib-deck lib-new', onClick: createDeckDialog }, h('span', { class: 'plus' }, '+'), h('b', {}, 'Nuevo mazo'), h('span', {}, 'Escanea tus cartas una a una')),
       h('button', { class: 'lib-deck lib-new', onClick: importDialog }, h('span', { class: 'plus' }, '📥'), h('b', {}, 'Importar mazo'), h('span', {}, 'Desde un enlace (Moxfield, Archidekt…) o una lista')),
+      h('button', { class: 'lib-deck lib-new', onClick: () => scanScreen({ collection: true, portrait: true }) }, h('span', { class: 'plus' }, '📱'), h('b', {}, 'Escanear un sobre'), h('span', {}, 'Añade cartas a tu colección con el móvil en vertical')),
       ...tiles),
     !lib.decks.length ? h('p', { class: 'muted', style: { marginTop: '12px' } }, 'Aún no tienes mazos. Crea uno y ve poniendo tus cartas en el círculo: cada carta reconocida se añade sola.') : null);
 }

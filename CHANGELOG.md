@@ -21,6 +21,7 @@ Cada entrada resume lo que cambia para quien juega; el detalle técnico está en
 - La primera vez que usas algo nuevo (jugar sin cámara, escanear en vertical) sale una explicación corta.
 - «¿Cómo funciona?» paso a paso al importar un mazo.
 - Ajustes → General → «Volver a ver las explicaciones».
+- Avisos cortos la primera vez en el creador de mazos y en la decoración viva.
 
 ### Decoración viva
 - El detector de la mano (unos 20 MB) no se descarga con «ahorro de datos» ni con conexión lenta.
@@ -31,6 +32,7 @@ Cada entrada resume lo que cambia para quien juega; el detalle técnico está en
 - Importar por enlace también en la web: despliegue automático del servidor intermediario y plan B con intermediarios públicos.
 
 ### Escanear cartas en vertical
+- Acceso directo **📱 Escanear un sobre** en la Biblioteca.
 - Botón **📱 En vertical** junto a «Escanear cartas»: el móvil en una mano y la carta en la otra, ideal al abrir sobres.
 
 ### Importar mazos desde un enlace

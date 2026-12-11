@@ -22,7 +22,7 @@ export const FEATURES = [
     'Se guardan las ediciones exactas del mazo (las mismas ilustraciones) cuando la web las da.',
     'Las cartas que no tienes no se añaden a tu colección: dentro del mazo, «🛒 Te faltan N» te dice cuáles son y cuánto cuestan.',
   ], 'Si un enlace no funciona: en la web del mazo usa «Exportar» → texto (formato Arena o MTGO), cópialo y pégalo en el cuadro grande. Funciona igual.'],
-  ['📱', 'Escanear cartas en vertical', 'Biblioteca → Mi colección (o dentro de un mazo) → «📱 En vertical».', [
+  ['📱', 'Escanear cartas en vertical', 'Biblioteca → «📱 Escanear un sobre», o «📱 En vertical» en Mi colección o dentro de un mazo.', [
     'Pensado para añadir cartas rápido con el móvil en una mano, por ejemplo al abrir un sobre.',
     'La cámara ocupa la parte de arriba; enseña las cartas una a una. Cada una reconocida se añade y suena.',
     'Abajo ves las últimas añadidas (con su precio), «Deshacer», «Buscar» (a mano) y «Listo».',

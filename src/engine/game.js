@@ -87,6 +87,9 @@ export function createGame({ mode = '1v1', players, seed = Date.now(), first = n
     id: p.id,
     name: p.name,
     isBot: !!p.isBot,
+    // mazo virtual (jugar sin cámara): la app lleva tu mano y tu biblioteca; el motor
+    // le avisa de las cartas concretas que vuelven a tu mano o a tu biblioteca
+    virtual: !!p.virtual,
     level: p.level || 'normal',
     deckLabel: p.deckLabel || null,
     life: s.startingLife,
@@ -479,6 +482,16 @@ function makePerm(s, card, ownerId) {
   };
 }
 
+/** Una carta concreta vuelve a la mano de un jugador humano. */
+function toHandHuman(pl, card) {
+  pl.handCount = (pl.handCount || 0) + 1;
+  if (pl.virtual && card) (pl.toHand ||= []).push(stripCard(card));
+}
+/** Una carta concreta va a la biblioteca de un jugador humano (arriba o barajada). */
+function toLibraryHuman(pl, card, pos = 'top') {
+  if (pl.virtual && card) (pl.toLibrary ||= []).push({ card: stripCard(card), pos });
+}
+
 function stripCard(c) {
   const { uid, ...rest } = c;
   return rest;
@@ -680,9 +693,9 @@ function resolveItem(s, item) {
       // Aventura (regla 715.4): se exilia y luego se puede lanzar la criatura desde el exilio.
       pl.exile.push({ ...stripCard(card.adventureOf), onAdventure: true });
       pushEvent(s, 'info', `${displayName(card.adventureOf)} se va de aventura: queda exiliada y más adelante puedes lanzar la criatura desde el exilio (pon la carta en el círculo y elige la criatura).`, { to: pl.id });
-    } else if (card.toLibrary) { if (pl.isBot) { pl.library.push(stripCard(card)); shuffleLib(s, pl); } else pushEvent(s, 'info', `${name} se baraja en tu biblioteca.`, { to: pl.id }); }
+    } else if (card.toLibrary) { if (pl.isBot) { pl.library.push(stripCard(card)); shuffleLib(s, pl); } else { toLibraryHuman(pl, card, 'shuffle'); pushEvent(s, 'info', `${name} se baraja en tu biblioteca.`, { to: pl.id }); } }
     else if (card.exileOnResolve) { pl.exile.push(stripCard(card)); if (card.fromGraveyard === 'flashback') pushEvent(s, 'info', `${name} se exilia (retrospectiva).`); }
-    else if (card.buyback) { if (pl.isBot) pl.hand.push({ ...stripCard(card), uid: s.nextId++ }); else { pl.handCount += 1; pushEvent(s, 'info', `${name} vuelve a tu mano (readquirir).`, { to: pl.id }); } }
+    else if (card.buyback) { if (pl.isBot) pl.hand.push({ ...stripCard(card), uid: s.nextId++ }); else { toHandHuman(pl, card); pushEvent(s, 'info', `${name} vuelve a tu mano (readquirir).`, { to: pl.id }); } }
     else pl.graveyard.push(stripCard(card));
   }
 }
@@ -1230,6 +1243,27 @@ const HANDLERS = {
 
   draw(s, a, pl) {
     drawCard(s, pl);
+  },
+
+  /** Mazo virtual: una carta concreta de tu mano o biblioteca va a tu cementerio o al exilio (descartar, moler…). */
+  zoneCard(s, a, pl) {
+    if (!pl.virtual || !a.card) return s;
+    const c = stripCard(a.card);
+    if (a.to === 'exile') pl.exile.push(c); else pl.graveyard.push(c);
+    if (a.fromHand) pl.handCount = Math.max(0, (pl.handCount || 0) - 1);
+    pushEvent(s, 'info', `${displayName(c)} va ${a.to === 'exile' ? 'al exilio' : 'al cementerio'}${a.why ? ' (' + a.why + ')' : ''}.`, { to: pl.id });
+  },
+  /** Mazo virtual: pones una carta en el campo directamente (lo que diga una carta, sin lanzarla). */
+  virtualPut(s, a, pl) {
+    if (!pl.virtual || !a.card) return s;
+    enterPerm(s, pl, stripCard(a.card), { tapped: !!a.tapped, from: a.from || '(de tu biblioteca)' });
+    stateBased(s);
+  },
+  /** Mazo virtual: la app ya ha recogido las cartas que el motor le dejó apuntadas. */
+  takeQueued(s, a, pl) {
+    if (!pl.virtual) return s;
+    if (a.hand) pl.toHand = (pl.toHand || []).slice(a.hand);
+    if (a.library) pl.toLibrary = (pl.toLibrary || []).slice(a.library);
   },
 
   attack(s, a, pl) {
@@ -1831,7 +1865,7 @@ function resolveEffectsInner(s, pl, card, fx, targets, name, source = null, info
           const [c, i] = idx;
           pl.graveyard.splice(i, 1);
           if (pl.isBot) pl.hand.push({ ...c, uid: s.nextId++ });
-          else pl.handCount += 1;
+          else toHandHuman(pl, c);
           pushEvent(s, 'info', pl.isBot ? `${pl.name} recupera ${displayName(c)} de su cementerio.` : `${name}: coge ${displayName(c)} de tu cementerio y ponla en tu mano.`, { to: pl.id });
         }
         break;
@@ -1917,8 +1951,9 @@ function leaveBattlefieldInner(s, owner, perm, to, verb) {
   if (to === 'graveyard') owner.graveyard.push(perm.card);
   else if (to === 'exile') owner.exile.push(perm.card);
   else if (to === 'hand' && owner.isBot) owner.hand.push({ ...perm.card, uid: perm.uid });
-  else if (to === 'hand' && !perm.card.isToken) owner.handCount = (owner.handCount || 0) + 1;
+  else if (to === 'hand' && !perm.card.isToken) toHandHuman(owner, perm.card);
   else if (to === 'library' && owner.isBot) owner.library.unshift({ ...perm.card, uid: perm.uid });
+  else if (to === 'library') toLibraryHuman(owner, perm.card, 'top');
   const where = { graveyard: 'al cementerio', exile: 'al exilio', hand: 'a la mano', library: 'a la biblioteca' }[to];
   pushEvent(s, 'death', `${name} ${verb ? verb + ' y va' : 'va'} ${where}.`, { uid: perm.uid, to });
   if (to === 'graveyard') fireDies(s, owner, perm);
@@ -2189,11 +2224,11 @@ function execMore(s, pl, card, e, { perm, target, tgt, name, source, ctx }) {
       }
       break;
     case 'scry':
-      tell(`adivina ${e.amount}: mira las ${e.amount} primeras cartas de tu biblioteca y pon las que quieras debajo, el resto arriba en el orden que quieras.`);
+      if (human) pushEvent(s, 'manual', `${name}: adivina ${e.amount}: mira las ${e.amount} primeras cartas de tu biblioteca y pon las que quieras debajo, el resto arriba en el orden que quieras.`, { to: pl.id, virt: { kind: 'scry', n: e.amount } });
       break;
     case 'surveil':
       if (pl.isBot) { const c = pl.library[0]; if (c && c.isLand && pl.battlefield.filter((x) => x.card.isLand).length >= 5) pl.graveyard.push(stripCard(pl.library.shift())); }
-      tell(`vigila ${e.amount}: mira las ${e.amount} primeras cartas de tu biblioteca y pon las que quieras en tu cementerio, el resto arriba en el orden que quieras.`);
+      if (human) pushEvent(s, 'manual', `${name}: vigila ${e.amount}: mira las ${e.amount} primeras cartas de tu biblioteca y pon las que quieras en tu cementerio, el resto arriba en el orden que quieras.`, { to: pl.id, virt: { kind: 'surveil', n: e.amount } });
       break;
     case 'tutor': {
       const what = (e.what || '').toLowerCase();
@@ -2212,7 +2247,7 @@ function execMore(s, pl, card, e, { perm, target, tgt, name, source, ctx }) {
         pushEvent(s, 'impulse', `${name}: busca en tu biblioteca ${e.amount > 1 ? e.amount + ' cartas' : 'una carta'} (${e.what}), escanéala en el círculo para ponerla en el campo de batalla${e.tapped ? ' girada' : ''} y baraja.`, { to: pl.id, amount: e.amount, scan: 'battlefield' });
       } else {
         pl.handCount += e.amount;
-        tell(`busca en tu biblioteca ${e.amount > 1 ? e.amount + ' cartas' : 'una carta'} (${e.what}), ponla en tu mano y baraja.`);
+        pushEvent(s, 'manual', `${name}: busca en tu biblioteca ${e.amount > 1 ? e.amount + ' cartas' : 'una carta'} (${e.what}), ponla en tu mano y baraja.`, { to: pl.id, virt: { kind: 'tutor', n: e.amount, what: e.what } });
       }
       break;
     }
@@ -2646,7 +2681,7 @@ function execMore2(s, pl, card, e, { perm, target, name, source, ctx }) {
       const i = pl.graveyard.findIndex((c) => c.name === card.name);
       if (i >= 0) pl.graveyard.splice(i, 1);
       if (pl.isBot) pl.hand.push({ ...stripCard(card), uid: s.nextId++ });
-      else { pl.handCount += 1; tell('vuelve a tu mano: coge la carta del cementerio.'); }
+      else { toHandHuman(pl, card); tell('vuelve a tu mano: coge la carta del cementerio.'); }
       return true;
     }
     case 'exileSelf':
@@ -2727,7 +2762,7 @@ function execMore2(s, pl, card, e, { perm, target, name, source, ctx }) {
         if (!o) continue;
         const k = o.exile.findIndex((c) => c.name === h2.card.name);
         if (k >= 0) o.exile.splice(k, 1);
-        if (e.toHand) { if (o.isBot) o.hand.push({ ...h2.card, uid: s.nextId++ }); else o.handCount += 1; pushEvent(s, 'info', `${displayName(h2.card)} vuelve a la mano de ${o.name}.`); }
+        if (e.toHand) { if (o.isBot) o.hand.push({ ...h2.card, uid: s.nextId++ }); else toHandHuman(o, h2.card); pushEvent(s, 'info', `${displayName(h2.card)} vuelve a la mano de ${o.name}.`); }
         else enterPerm(s, o, h2.card, { from: 'desde el exilio' });
       }
       if (holder) holder.holding = [];

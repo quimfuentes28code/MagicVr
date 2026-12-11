@@ -3,6 +3,8 @@
 
 import { createTranslator } from './translator.js';
 import { createDiorama } from './diorama.js';
+import { createVirtualDeck } from './virtualdeck.js';
+import { applyPlaymat } from './playmat.js';
 import { h, clear, append, sheet, toast, burst, floatText } from './dom.js';
 import { cardFace, cardInfo } from './cardview.js';
 import { icon } from './icons.js';
@@ -73,7 +75,7 @@ export const RUNE_RING = `<svg viewBox="0 0 200 200" fill="none" stroke="#f7dc8f
     }).join('')}
   </g></svg>`;
 
-export function mountTable(root, session, { onExit, calibrate = false, onCalibrated, intro: showIntro = true, voice = null, media = null } = {}) {
+export function mountTable(root, session, { onExit, calibrate = false, onCalibrated, intro: showIntro = true, voice = null, media = null, virtual = null } = {}) {
   const ui = {
     settings: loadSettings(),
     viewOpp: null,
@@ -235,6 +237,9 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
   screen.append(outline);
   const translator = createTranslator(screen, video);
   // decoración viva en la mesa: se coloca sola con las cartas que ve la cámara
+  // jugar sin cámara: tu mazo virtual (mano y biblioteca en pantalla)
+  const vdeck = virtual ? createVirtualDeck({ session, cards: virtual.cards, commander: virtual.commander || null, onPlay: (c) => playRecognized(c) }) : null;
+  if (vdeck) { screen.classList.add('virtual'); mid.append(vdeck.el); }
   const decor = createDiorama(screen, video, { summonRect: () => summon.getBoundingClientRect(), zoom: () => 1 });
   function drawOutline(o) {
     if (!o) { outline.classList.remove('show'); return; }
@@ -248,8 +253,9 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
   const applySettings = () => {
     mat.style.setProperty('--tilt', ui.settings.tilt + 'deg');
     mat.style.setProperty('--zoom', ui.settings.zoom);
-    const useCam = ui.settings.camera && cameraSupported();
+    const useCam = !virtual && ui.settings.camera && cameraSupported();
     screen.classList.toggle('no-cam', !useCam);
+    applyPlaymat(screen);
     if (useCam) {
       startCamera(video)
         .then(() => {
@@ -270,7 +276,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       video.srcObject = null;
       split?.setStream(null);
       summon.dataset.phase = 'error';
-      summonStatus.textContent = 'Cámara apagada: usa el grimorio';
+      summonStatus.textContent = virtual ? 'Juega desde tu mano' : 'Cámara apagada: usa el grimorio';
     }
   };
   // ------------------------------------------------------- zoom de cámara
@@ -596,7 +602,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
   applySettings();
   keepAwake();
   // La primera vez (o si se pide), ajustar la mesa antes de empezar.
-  if (calibrate || !ui.settings.layout) setTimeout(() => calibrateTable(!calibrate), 300);
+  if (!virtual && (calibrate || !ui.settings.layout)) setTimeout(() => calibrateTable(!calibrate), 300);
 
   function onCardSeen(card) {
     buzz(40);
@@ -786,7 +792,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       if (!ev.length || ev.some((e) => e.kind === 'illegal')) return;
       const box = h('div', { class: 'summon-toast' },
         h('span', {}, 'Invocado: ', h('b', {}, displayName(card))),
-        h('button', { class: 'gem small bronze', onClick: () => { session.dispatch({ t: 'undo' }); box.remove(); toast('Deshecho. Saca la carta del círculo y vuelve a ponerla (o usa el grimorio).'); } }, icon('undo'), 'Deshacer'),
+        h('button', { class: 'gem small bronze', onClick: () => { vdeck?.undone(); session.dispatch({ t: 'undo' }); box.remove(); toast(vdeck ? 'Deshecho: la carta vuelve a tu mano.' : 'Deshecho. Saca la carta del círculo y vuelve a ponerla (o usa el grimorio).'); } }, icon('undo'), 'Deshacer'),
       );
       screen.append(box);
       setTimeout(() => box.classList.add('out'), 4200);
@@ -1032,7 +1038,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       if (ui.waitingFor !== top.id) { ui.waitingFor = top.id; ui.passAt = Date.now() + secs * 1000; ui.hold = false; sfx('warn'); }
       const left = Math.max(0, Math.ceil((ui.passAt - Date.now()) / 1000));
       status = h('div', { class: 'stack-ask' },
-        h('div', {}, h('b', {}, caster.name), ' lanza ', h('b', {}, displayName(top.card)), describeTargets(s, top), '. ¿Respondes? Pon un instantáneo en el círculo.'),
+        h('div', {}, h('b', {}, caster.name), ' lanza ', h('b', {}, displayName(top.card)), describeTargets(s, top), vdeck ? '. ¿Respondes? Toca un instantáneo de tu mano.' : '. ¿Respondes? Pon un instantáneo en el círculo.'),
         h('div', { class: 'row-btns' },
           h('button', { class: 'act primary', onClick: () => session.dispatch({ t: 'pass' }) }, ui.hold ? 'No respondo' : `No respondo (${left})`),
           !ui.hold ? h('button', { class: 'act', onClick: () => { ui.hold = true; render(S()); } }, 'Esperar') : null,
@@ -1125,7 +1131,8 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
         h('p', { class: 'intro-first' }, first.id === me()
           ? (s.players.length > 2 ? '¡Empiezas tú! (en multijugador, quien empieza también roba en su primer turno)' : '¡Empiezas tú! (en un duelo, quien empieza no roba carta en su primer turno)')
           : `Empieza ${first.name}.`),
-        h('div', { class: 'intro-steps' },
+        vdeck ? vdeck.openingHand(() => { box.remove(); ui.holdVision = false; session.pauseBots(false); }) : null,
+        vdeck ? null : h('div', { class: 'intro-steps' },
           h('b', {}, 'Con tus cartas de verdad:'),
           h('ol', {},
             h('li', {}, 'Coge tu mazo físico y barájalo.'),
@@ -1134,7 +1141,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
               s.players.length > 2 ? ' En multijugador (Commander) el primer mulligan es gratis: no pones ninguna carta debajo.' : ''),
           ),
         ),
-        h('div', { class: 'row-btns' },
+        vdeck ? null : h('div', { class: 'row-btns' },
           h('button', { class: 'act', onClick: () => { ui.mulligans = (ui.mulligans || 0) + 1; const bottom = ui.mulligans - (S().players.length > 2 ? 1 : 0); session.dispatch({ t: 'hand', target: me(), set: 7 - Math.max(0, bottom) }); toast(bottom > 0 ? `Mulligan ${ui.mulligans}: baraja tu mazo, roba 7 cartas y pon ${bottom} carta${bottom > 1 ? 's' : ''} de tu mano debajo del mazo.` : 'Mulligan gratis: baraja tu mazo y roba 7 cartas (no pones ninguna debajo).', 'info', 7000); } }, 'Hago mulligan'),
           h('button', { class: 'act primary', onClick: () => { box.remove(); ui.holdVision = false; if (!screen.classList.contains('calibrating')) { session.pauseBots(false); watcher.pause(false); } } }, 'Me quedo la mano'),
         ),
@@ -1458,6 +1465,11 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       else if (readyPend.includes(me())) help = 'Trucos de combate o al daño.';
       else help = lastCombat || `Turno de ${act.name} · ${STEP_INFO[s.step].name}`;
     }
+    if (vdeck && typeof help === 'string') help = help
+      .replace(/pon cartas en el círculo para jugarlas/gi, 'toca una carta de tu mano para jugarla')
+      .replace(/poniéndolos en el círculo/gi, 'tocándolos en tu mano')
+      .replace(/Pon un instantáneo en el círculo/g, 'Toca un instantáneo de tu mano')
+      .replace(/en el círculo/gi, 'desde tu mano');
     append(hud, [lifePlate, manaOrbs(myP), oracle(help), secondary, primary]);
     maybeAutoPass(s, myP);
   }
@@ -1608,7 +1620,9 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       } else if (e.kind === 'manualParts' && e.to === me()) {
         manualSheet(e);
       } else if (e.kind === 'impulse' && e.to === me()) {
-        impulseSheet(e);
+        if (!vdeck) impulseSheet(e); // sin cámara, el mazo virtual lo resuelve solo
+      } else if (vdeck && e.virt && e.to === me()) {
+        // sin cámara: el mazo virtual abre su propia ventana (buscar, adivinar, vigilar)
       } else if ((e.kind === 'manual' || e.kind === 'draw' || e.kind === 'info') && e.to === me()) {
         toast(e.text, 'info', 4500);
       } else if (e.kind === 'pump' || e.kind === 'hit') {
@@ -2120,6 +2134,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
     capObserver?.disconnect();
     split?.destroy();
     decor.destroy();
+    vdeck?.destroy();
     window.removeEventListener('devicemotion', onMotion);
     unsub();
     watcher.stop();

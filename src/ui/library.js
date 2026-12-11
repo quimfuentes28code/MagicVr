@@ -231,6 +231,7 @@ function deckScreen(id) {
       h('button', { class: 'gem small bronze', onClick: () => openBuilder(deck.id) }, '🧙 Creador'),
       reviewEnabled() && n >= 10 ? h('button', { class: 'gem small bronze', onClick: () => reviewSavedDeck(deck.id) }, '🧠 Revisión IA') : null,
       n >= 8 ? h('button', { class: 'gem small bronze', onClick: () => playtest(deck, () => deckScreen(id)) }, '🎲 Probar mano') : null,
+      n >= 8 ? h('button', { class: 'gem small', onClick: () => window.dispatchEvent(new CustomEvent('invoka:play-deck', { detail: deck.id })) }, '▶ Jugar sin cámara') : null,
       missing.length ? h('button', { class: 'gem small bronze', onClick: () => missingSheet(deck) }, `🛒 Te faltan ${missing.reduce((a, x) => a + x.miss, 0)}`) : null,
       h('button', { class: 'gem small bronze', onClick: () => deckOptions(deck) }, icon('gear'), 'Opciones'),
       n ? sizeControl() : null),
@@ -592,6 +593,23 @@ function scanScreen({ deckId = null, collection = false }) {
   }).catch((e) => { status.textContent = cameraErrorText(e) + ' Puedes añadir las cartas con «Buscar».'; });
 }
 
+
+// ------------------------------------------------------------ jugar sin cámara
+/** Un mazo guardado listo para jugarlo en virtual: una carta por copia y el comandante aparte. */
+export function virtualDeckOf(id) {
+  const deck = (lib.decks || []).find((d) => d.id === id);
+  if (!deck) return null;
+  const cards = [];
+  let commander = null, missing = 0;
+  for (const [k, e] of Object.entries(deck.cards)) {
+    const card = cardOfEntry(e);
+    if (!card) { missing += e.n; continue; }
+    if (k === deck.commander) { commander = card; if (e.n > 1) for (let i = 1; i < e.n; i++) cards.push(card); continue; }
+    for (let i = 0; i < e.n; i++) cards.push(card);
+  }
+  return { id: deck.id, name: deck.name, format: deck.format, cards, commander, missing };
+}
+export const savedDecks = () => (lib.decks || []).map((d) => ({ id: d.id, name: d.name, format: d.format, n: Object.values(d.cards).reduce((a, e) => a + e.n, 0) }));
 
 // ------------------------------------------------------------ para el creador de mazos
 export const libApi = {

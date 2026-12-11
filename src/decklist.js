@@ -51,3 +51,30 @@ export function parseDeckList(text) {
   return out;
 }
 
+
+/**
+ * Cartas de la colección que quedan libres: a lo que tienes se le restan las
+ * copias que ya usan tus otros mazos (las tierras básicas no cuentan: siempre hay).
+ * pool: [{ card, owned, entry }] · decks: los mazos guardados · ignoreId: el mazo que
+ * se está editando (sus cartas siguen disponibles para él).
+ * Devuelve { pool, reserved } (reserved: copias apartadas en otros mazos).
+ */
+export function freePool(pool, decks, ignoreId = null) {
+  const used = new Map();
+  for (const d of decks || []) {
+    if (d.id === ignoreId) continue;
+    for (const e of Object.values(d.cards || {})) {
+      if (/Basic Land/.test(e.type || '')) continue;
+      used.set(e.id, (used.get(e.id) || 0) + (e.n || 0));
+    }
+  }
+  let reserved = 0;
+  const out = [];
+  for (const x of pool) {
+    const u = used.get(x.card.id) || 0;
+    const left = x.owned - u;
+    reserved += Math.min(u, x.owned);
+    if (left > 0) out.push(u ? { ...x, owned: left } : x);
+  }
+  return { pool: out, reserved };
+}

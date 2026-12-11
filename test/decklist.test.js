@@ -44,3 +44,22 @@ test('biblioteca para probar manos: una carta por copia y sin comandante', () =>
   assert.ok(!l.some((z) => z.k === 'c'));
   assert.equal(shuffle([...l]).length, 5);
 });
+
+import { freePool } from '../src/decklist.js';
+test('las cartas de tus otros mazos no se vuelven a usar', () => {
+  const pool = [
+    { card: { id: 'bolt' }, owned: 4 },
+    { card: { id: 'gob' }, owned: 2 },
+    { card: { id: 'mtn' }, owned: 30 },
+  ];
+  const decks = [
+    { id: 'd1', cards: { a: { id: 'bolt', n: 3, type: 'Instant' }, m: { id: 'mtn', n: 20, type: 'Basic Land — Mountain' } } },
+    { id: 'd2', cards: { b: { id: 'gob', n: 2, type: 'Creature' }, c: { id: 'bolt', n: 1, type: 'Instant' } } },
+  ];
+  const r = freePool(pool, decks);
+  assert.deepEqual(r.pool.map((x) => [x.card.id, x.owned]), [['mtn', 30]]);
+  assert.equal(r.reserved, 6);
+  // al editar d2, sus propias cartas siguen disponibles para él
+  const r2 = freePool(pool, decks, 'd2');
+  assert.deepEqual(r2.pool.map((x) => [x.card.id, x.owned]), [['bolt', 1], ['gob', 2], ['mtn', 30]]);
+});

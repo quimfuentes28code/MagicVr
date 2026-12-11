@@ -15,6 +15,8 @@ import { buildDeck, suggestCards, deckAdvice, poolFrom, playable, THEME_ES, COLO
 import { libApi as L } from './library.js';
 import { chatTurn, newChat, chatDeckName, SUGGESTIONS } from '../deckchat.js';
 import { loadCombos } from '../combos.js';
+import { freePool } from '../decklist.js';
+import { pref, setPref } from '../settings.js';
 import { reviewDeck, reviewEnabled } from '../deckreview.js';
 
 const COLOR_ES = { W: 'blanco', U: 'azul', B: 'negro', R: 'rojo', G: 'verde' };
@@ -35,9 +37,27 @@ async function ready(onWait) {
 }
 
 /** Tu colección como «pool»: cada carta (completa) y cuántas copias tienes. */
-function myPool() {
+// el mazo que se está editando a mano (sus cartas no se descuentan)
+let editingDeck = null;
+/** Tu colección, sin las copias que ya usan tus otros mazos (si está activado). */
+function myPool(ignoreId = editingDeck) {
   L.reload();
-  return poolFrom(Object.values(L.lib.collection), (e) => L.cardOfEntry(e));
+  const pool = poolFrom(Object.values(L.lib.collection), (e) => L.cardOfEntry(e));
+  if (pref('deckExclusive') === false) return pool;
+  return freePool(pool, L.lib.decks, ignoreId).pool;
+}
+/** Cuántas copias están apartadas en tus mazos. */
+function reservedCount() {
+  L.reload();
+  return freePool(poolFrom(Object.values(L.lib.collection), (e) => L.cardOfEntry(e)), L.lib.decks).reserved;
+}
+/** Interruptor: no usar las cartas que ya están en otros mazos. */
+function exclusiveToggle(onChange) {
+  const on = pref('deckExclusive') !== false;
+  const n = reservedCount();
+  return h('label', { class: 'toggle dc-exclusive' },
+    h('input', { type: 'checkbox', checked: on, onChange: (e) => { setPref('deckExclusive', e.target.checked); onChange && onChange(); } }),
+    h('span', {}, '🔒 No usar las cartas que ya están en mis otros mazos', h('small', { class: 'muted' }, on ? (n ? ` (${n} copias apartadas en tus mazos)` : ' (aún no tienes cartas en mazos)') : ' (ahora puede repetir cartas de otros mazos)')));
 }
 
 function screen(title, onBack, ...kids) {
@@ -61,6 +81,7 @@ function listSheet(title, items, extra = null) {
 }
 
 export function creatorView() {
+  editingDeck = null;
   const box = h('div', { class: 'deck-view parchment dc-view' });
   if (!mode || !MODES[mode]) {
     // 1. ¿para qué modo de juego?
@@ -86,6 +107,7 @@ export function creatorView() {
         h('span', { class: 'dc-modebadge' }, `${M.icon} Modo: ${M.name}`),
         h('span', { class: 'muted dc-rules' }, M.rules),
         h('button', { class: 'act small', onClick: () => { setMode(null); L.home('creator'); } }, 'Cambiar de modo')),
+      exclusiveToggle(() => L.home('creator')),
       chatBanner(),
       h('h3', { class: 'lib-group' }, `Tu colección para ${M.name}: ${rep.total} cartas utilizables (${rep.distinct} distintas)`),
       // comandantes
@@ -151,6 +173,7 @@ function generalCtx() {
 }
 
 export function openChat() {
+  editingDeck = null;
   if (!chat) chat = { mem: newChat(mode), log: [{ who: 'bot', lines: ['¡Hola! Soy tu asistente de mazos. Dime qué mazo quieres y lo monto con las cartas de tu colección, sin internet.', 'Por ejemplo: «Hazme un mazo azul y blanco, lo más guarro posible», «Un Commander con fichas» o «¿Qué comandantes tengo?». Escribe «ayuda» para ver todo lo que entiendo.'], chips: SUGGESTIONS }] };
   chat.mem.mode = chat.mem.mode || mode;
   const list = h('div', { class: 'dc-chatlog' });
@@ -201,7 +224,7 @@ export function openChat() {
   };
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
   screen('Asistente de mazos', () => L.home('creator'),
-    h('p', { class: 'muted set-note' }, 'Monta mazos y responde preguntas sobre tu colección («¿cuánto suman mis cartas de 1 a 5 €?»), cartas («¿qué hace Relámpago?») y reglas («¿qué es arrollar?»). Funciona sin conexión salvo los precios. Entiende colores (también Azorius, Izzet, Golgari…), Duelo o Commander, estilo, tribus, temas y «más / sin» cada cosa. «Lo más guarro posible» activa el modo competitivo. Solo usa cartas de tu colección.'),
+    h('p', { class: 'muted set-note' }, 'Monta mazos y responde preguntas sobre tu colección («¿cuánto suman mis cartas de 1 a 5 €?»), cartas («¿qué hace Relámpago?») y reglas («¿qué es arrollar?»). Funciona sin conexión salvo los precios. Entiende colores (también Azorius, Izzet, Golgari…), Duelo o Commander, estilo, tribus, temas y «más / sin» cada cosa. «Lo más guarro posible» activa el modo competitivo. Solo usa cartas de tu colección' + (pref('deckExclusive') !== false ? ' que no estén ya en otros mazos tuyos (se puede cambiar en el Creador).' : '.')),
     list,
     h('div', { class: 'dc-chatbar' }, input,
       h('button', { class: 'gem small', onClick: () => send() }, 'Enviar'),
@@ -536,7 +559,7 @@ export async function reviewSavedDeck(deckId) {
   const list = rows.filter((x) => x !== cmd).map((x) => ({ card: x.card, n: x.e.n }));
   const colors = COLORS.filter((c) => [...rows].some((x) => (deck.format === 'commander' ? (x.card.colorIdentity || x.card.colors || []) : (x.card.colors || [])).includes(c)));
   const input = { format: deck.format === 'commander' ? 'commander' : '1v1', colors, commander: cmd ? cmd.card : null, list, lands: list.filter((x) => x.card.isLand).reduce((a, x) => a + x.n, 0) };
-  openReview(input, myPool(), (sw) => {
+  openReview(input, myPool(deckId), (sw) => {
     const lib2 = L.reload();
     const d2 = lib2.decks.find((d) => d.id === deckId);
     const outK = Object.keys(d2.cards).find((k) => d2.cards[k].id === sw.outCard.id);
@@ -602,6 +625,7 @@ function newBuilderDialog(fmt = mode || '1v1', template = null) {
 
 /** Constructor manual para un mazo: tu colección a un lado, el mazo al otro. */
 export async function openBuilder(deckId) {
+  editingDeck = deckId;
   screen('Creador de mazos', () => L.home('creator'), h('p', { class: 'muted' }, 'Abriendo el grimorio de cartas…'));
   if (!(await ready())) { toast('No se pudo cargar la base de cartas.', 'warn'); return; }
   const f = { q: '', type: 'all', colors: [], sort: 'suggest' };

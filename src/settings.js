@@ -17,7 +17,8 @@ export const PREF_DEFAULTS = {
   translate: false, // traductor de cartas en la cámara
   translateLang: 'auto', // idioma (auto: el del sistema)
   decor: 1, // decoración viva en la mesa (realidad aumentada): 0 apagada · 1 discreta · 2 normal · 3 mucha
-  decorHands: true, // que reaccione a tu mano (descarga el detector la primera vez)
+  decorHands: true,
+  deckExclusive: true, // el creador de mazos no usa las cartas que ya están en tus otros mazos // que reaccione a tu mano (descarga el detector la primera vez)
   // partida
   botSpeed: 'normal', // slow | normal | fast
   expert: false, // sin avisos de aprendiz ni explicaciones largas

@@ -1792,3 +1792,4 @@ span.dc-pip { opacity: 1; width: 18px; height: 18px; cursor: default; }
 /* decoración viva en la mesa (realidad aumentada): entre el vídeo y el tablero */
 .ar-decor { position: absolute; z-index: 0; pointer-events: none; }
 .table-screen.no-cam .ar-decor { display: none; }
+.dc-exclusive { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; } .dc-exclusive small { margin-left: 4px; }

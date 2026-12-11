@@ -1933,3 +1933,7 @@ body.allow-portrait .rotate-hint { display: none !important; }
 .vghost.drop { scale: 1.12; box-shadow: 0 0 0 3px rgba(125, 255, 154, .8), 0 18px 36px rgba(0, 0, 0, .7); }
 .vhand .vcard.fresh { animation: vdraw .5s cubic-bezier(.2, 1.3, .4, 1); }
 @keyframes vdraw { from { transform: translate(40vw, -30px) rotate(12deg) scale(.6); opacity: 0; } }
+.tip-card { display: flex; flex-direction: column; }
+.tip-card ul { overflow-y: auto; min-height: 0; flex: 1 1 auto; }
+.tip-card .act { flex: none; }
+@media (max-height: 460px) { .tip-card { padding: 10px 16px; } .tip-card li { margin: 3px 0; font-size: 14px; line-height: 1.3; } .tip-card h3 { margin-bottom: 4px; } }

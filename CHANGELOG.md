@@ -22,6 +22,7 @@ Cada entrada resume lo que cambia para quien juega; el detalle técnico está en
 - «¿Cómo funciona?» paso a paso al importar un mazo.
 - Ajustes → General → «Volver a ver las explicaciones».
 - Avisos cortos la primera vez en el creador de mazos y en la decoración viva.
+- Ventana de **✨ Novedades** al abrir la app tras una actualización.
 
 ### Decoración viva
 - El detector de la mano (unos 20 MB) no se descarga con «ahorro de datos» ni con conexión lenta.

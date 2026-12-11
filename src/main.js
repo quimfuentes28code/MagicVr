@@ -20,7 +20,7 @@ import { manaColor } from './ui/dom.js';
 import { startMusic, musicOn, setMusic, setMusicTrack } from './ui/music.js';
 import { openLibrary, onLibrarySave, virtualDeckOf, savedDecks } from './ui/library.js';
 import { PLAYMATS, setCustomPlaymat } from './ui/playmat.js';
-import { featureGuide } from './ui/guide.js';
+import { featureGuide, tipOnce, tipSeen, markSeen } from './ui/guide.js';
 import { setPref } from './settings.js';
 import { accountsEnabled, initAccount, currentUser, onAccountChange, pushLibrary, rankedStart, rankedReport, rankedMatch, queueJoin, queueTake, queueLeave, refreshProfile } from './account.js';
 import { openAccount, syncLibrary } from './ui/account.js';
@@ -265,6 +265,24 @@ function menu() {
       dbLine(),
     ),
   ));
+  setTimeout(showNews, 700);
+}
+
+// Novedades: la primera vez tras una actualización, qué hay de nuevo (sólo a quien ya usaba la app).
+const NEWS_KEY = 'news-2026-12-11';
+function showNews() {
+  if (tipSeen(NEWS_KEY) || !document.querySelector('.menu3')) return;
+  let returning = false;
+  try { returning = !!(localStorage.getItem('mtgvr-library') || getName()); } catch { /* */ }
+  if (!returning) { markSeen(NEWS_KEY); return; }
+  tipOnce(NEWS_KEY, '✨ Novedades', [
+    '🃏 Jugar sin cámara con tus mazos guardados: la mano abajo (se esconde), arrastra las cartas a la mesa y elige tapete.',
+    '🔗 Importar mazos pegando el enlace de Moxfield, Archidekt y otras webs (con sus ediciones).',
+    '📱 Escanear cartas en vertical: «Escanear un sobre» en la Biblioteca.',
+    '🌿 Decoración viva sobre tu mesa con la cámara, y 🌐 traductor de cartas.',
+    '📊 Estadísticas, álbum, «Te faltan» y «Probar mano» en la Biblioteca.',
+    'Todo explicado en Grimorio → «✨ Funciones de la app».',
+  ]);
 }
 
 function modeMenu(mode) {

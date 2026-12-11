@@ -79,14 +79,55 @@ export function createVirtualDeck({ session, cards, commander = null, onPlay, ca
         h('button', { class: 'act small', onClick: () => sheet(cardInfo(c)) }, '🔍 Ver'),
         h('button', { class: 'act small', onClick: () => { discard(c, 'la descartas'); } }, 'Descartar'),
         h('button', { class: 'act small', title: 'Cerrar', onClick: () => { selected = null; paint(); } }, '✕'));
-    } else actions.replaceChildren(open && hand.length ? h('span', { class: 'vhand-tip' }, 'Toca una carta para jugarla') : null);
-    clear(cardsRow).append(...hand.map((c) => h('button', {
-      class: 'vcard' + (pending && pending.vuid === c.vuid ? ' playing' : '') + (selected && selected.vuid === c.vuid ? ' sel' : '') + (started && canPlay && canPlay(c) ? ' ok' : ''),
-      title: displayName(c),
-      onClick: () => { selected = selected && selected.vuid === c.vuid ? null : c; paint(); },
-    }, face(c))));
+    } else actions.replaceChildren(open && hand.length ? h('span', { class: 'vhand-tip' }, 'Toca una carta o arrástrala a la mesa para jugarla') : null);
+    clear(cardsRow).append(...hand.map((c) => {
+      const b = h('button', {
+        class: 'vcard' + (pending && pending.vuid === c.vuid ? ' playing' : '') + (selected && selected.vuid === c.vuid ? ' sel' : '') + (started && canPlay && canPlay(c) ? ' ok' : ''),
+        title: displayName(c),
+        onClick: () => { if (dragged) { dragged = false; return; } selected = selected && selected.vuid === c.vuid ? null : c; paint(); },
+      }, face(c));
+      dragToPlay(b, c);
+      return b;
+    }));
     cardsRow.style.setProperty('--n', hand.length);
     onCount && onCount(library.length);
+  }
+
+  // Arrastrar una carta hacia arriba (a la mesa) la juega, como en los juegos de cartas del móvil.
+  let dragged = false;
+  function dragToPlay(el, c) {
+    let start = null, ghost = null;
+    el.addEventListener('pointerdown', (e) => { if (e.button) return; start = { x: e.clientX, y: e.clientY, id: e.pointerId }; dragged = false; });
+    el.addEventListener('pointermove', (e) => {
+      if (!start || e.pointerId !== start.id) return;
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      if (!ghost) {
+        if (dy > -18 || Math.abs(dy) < Math.abs(dx) * 1.2) return; // gesto horizontal: es para pasar cartas
+        ghost = el.cloneNode(true);
+        ghost.className = 'vcard vghost';
+        const r = el.getBoundingClientRect();
+        ghost.style.width = r.width + 'px'; ghost.style.height = r.height + 'px';
+        document.body.append(ghost);
+        try { el.setPointerCapture(e.pointerId); } catch { /* */ }
+        el.classList.add('lifting');
+      }
+      ghost.style.left = e.clientX + 'px'; ghost.style.top = e.clientY + 'px';
+      ghost.classList.toggle('drop', e.clientY < cardsRow.getBoundingClientRect().top - 20);
+    });
+    const end = (e) => {
+      if (!start) return;
+      const wasGhost = ghost;
+      if (ghost) {
+        const drop = e.type === 'pointerup' && e.clientY < cardsRow.getBoundingClientRect().top - 20;
+        ghost.remove(); ghost = null; el.classList.remove('lifting');
+        dragged = true; setTimeout(() => { dragged = false; }, 50);
+        if (drop) play(c);
+      }
+      start = null;
+      return wasGhost;
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
   }
 
   function play(c) {
@@ -295,7 +336,8 @@ export function createVirtualDeck({ session, cards, commander = null, onPlay, ca
       const lands = hand.filter((c) => c.isLand).length;
       clear(box).append(
         h('b', {}, mulligans ? `Mulligan ${mulligans}: tu nueva mano` : 'Tu mano inicial'),
-        h('p', { class: 'muted' }, `${lands} tierra${lands === 1 ? '' : 's'} · ${hand.length - lands} hechizo${hand.length - lands === 1 ? '' : 's'}`),
+        h('p', { class: 'muted' }, `${lands} tierra${lands === 1 ? '' : 's'} · ${hand.length - lands} hechizo${hand.length - lands === 1 ? '' : 's'}`,
+          lands <= 1 ? ' — muy pocas tierras: quizá te convenga hacer mulligan.' : lands >= 6 ? ' — demasiadas tierras: quizá te convenga hacer mulligan.' : ' — buena mano para empezar.'),
         h('div', { class: 'vpick' }, hand.map((c) => h('button', { class: 'vcard', onClick: () => sheet(cardInfo(c)) }, small(c.image) ? h('img', { src: small(c.image), alt: displayName(c) }) : h('span', { class: 'vcard-name' }, displayName(c))))),
         h('div', { class: 'row-btns' },
           h('button', { class: 'act', onClick: () => { mulligans++; library = shuffle([...library, ...hand]); hand = library.splice(0, 7); paintHand(); } }, 'Hago mulligan'),
@@ -307,7 +349,7 @@ export function createVirtualDeck({ session, cards, commander = null, onPlay, ca
       const done = () => {
         started = true; prevHC = hand.length; session.dispatch({ t: 'hand', target: me(), set: hand.length }); paint(); onKeep();
         tipOnce('virtual-hand', '🃏 Jugar sin cámara', [
-          'Tu mano está abajo. Toca una carta para ver sus botones: ▶ Jugar, 🔍 Ver o Descartar.',
+          'Tu mano está abajo. Arrastra una carta hacia la mesa para jugarla, o tócala para ver sus botones: ▶ Jugar, 🔍 Ver o Descartar.',
           'Las cartas con borde verde se pueden jugar ahora mismo.',
           '«▾ Tu mano» la esconde para ver la mesa entera; vuelve a tocarla para sacarla. Se aparta sola mientras eliges objetivos o combates.',
           'Toca tu «Mazo» (o 📚) para robar, mirar las de arriba, buscar, moler o barajar.',

@@ -1920,3 +1920,14 @@ body.allow-portrait .rotate-hint { display: none !important; }
 .tip-card .act { width: 100%; }
 .intro-card { max-height: calc(100% - 12px); overflow-y: auto; }
 .guide-book { max-width: 900px; }
+@media (max-height: 460px) {
+  .intro-card .intro-sub { display: none; }
+  .vopening { margin: 4px 0; }
+  .vopening .vpick { grid-template-columns: repeat(7, minmax(0, 58px)); justify-content: center; gap: 6px; margin: 6px 0; }
+  .vopening p { margin: 2px 0; }
+  .intro-card .dice-row { margin: 4px 0; }
+}
+.vhand .vcard { touch-action: pan-x; }
+.vhand .vcard.lifting { opacity: .35; }
+.vghost { position: fixed; z-index: 950; pointer-events: none; translate: -50% -60%; rotate: -4deg; box-shadow: 0 14px 30px rgba(0, 0, 0, .7); transition: scale .12s, box-shadow .12s; }
+.vghost.drop { scale: 1.12; box-shadow: 0 0 0 3px rgba(125, 255, 154, .8), 0 18px 36px rgba(0, 0, 0, .7); }

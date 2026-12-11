@@ -9,7 +9,7 @@ export const FEATURES = [
   ['🃏', 'Jugar sin cámara', 'Duelo o Commander → Contra un golem → «Tu mazo», o el botón «▶ Jugar sin cámara» dentro de un mazo.', [
     'Elige uno de tus mazos guardados. La app lo baraja y te roba 7 cartas.',
     '¿No te gusta la mano? «Hago mulligan»: se baraja y robas 7 otra vez; luego eliges qué cartas van debajo.',
-    'Tu mano está abajo. Toca una carta para ver sus botones: Jugar, Ver o Descartar. Las de borde verde se pueden jugar ya.',
+    'Tu mano está abajo. Arrastra una carta hacia la mesa para jugarla, o tócala para ver sus botones: Jugar, Ver o Descartar. Las de borde verde se pueden jugar ya.',
     '«▾ Tu mano» la esconde para ver la mesa entera (en el móvil ocupa sitio). Se aparta sola mientras eliges objetivos o combates.',
     'Toca tu «Mazo» (o 📚) para robar, mirar las de arriba, buscar una carta, moler o barajar.',
     'Robar, descartar, buscar, adivinar y vigilar lo pide la propia carta: te sale una ventana para elegir.',

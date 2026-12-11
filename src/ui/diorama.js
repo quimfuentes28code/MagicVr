@@ -60,6 +60,7 @@ export function createDiorama(screen, video, { summonRect = () => null, zoom = (
     if (pose.observe(quad)) { savePose(); start(); engine && engine.replaceSoon(); }
   }
 
+  let handTried = false;
   async function start() {
     if (!alive || !level()) return;
     if (!engine) {
@@ -67,7 +68,10 @@ export function createDiorama(screen, video, { summonRect = () => null, zoom = (
       await loadingEngine;
       if (!engine) return;
     }
-    if (pref('decorHands') !== false && !handDet) loadHands().then((d) => { handDet = d; });
+    // el detector de manos pesa ~20 MB: no se descarga con «ahorro de datos» ni con conexión lenta
+    const conn = navigator.connection || {};
+    const slow = conn.saveData || /(^|-)2g|3g/.test(conn.effectiveType || '');
+    if (pref('decorHands') !== false && !handDet && !slow && !handTried) { handTried = true; loadHands().then((d) => { handDet = d; }).catch(() => {}); }
     if (!raf) raf = requestAnimationFrame(loop);
   }
 

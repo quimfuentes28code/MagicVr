@@ -9,15 +9,21 @@ Cada entrada resume lo que cambia para quien juega; el detalle técnico está en
 
 ### Jugar sin cámara (mejorado)
 - La mano va **abajo**, como en los juegos de cartas del móvil. Se **esconde y se saca** con «▾ Tu mano» para ver la mesa entera, y se aparta sola mientras eliges objetivos o combates.
-- Tocar una carta muestra sus botones: **▶ Jugar**, **🔍 Ver** y **Descartar**. Las cartas que se pueden jugar en ese momento salen con **borde verde**.
+- **Arrastra una carta hacia la mesa** para jugarla, o tócala para ver sus botones: **▶ Jugar**, **🔍 Ver** y **Descartar**. Las cartas que se pueden jugar en ese momento salen con **borde verde**.
 - Tu **Mazo** de la mesa es tu biblioteca: muestra cuántas cartas quedan y, al tocarlo, robar, mirar las de arriba, buscar, moler o barajar.
 - Sin círculo de invocación, la mesa es más ancha y tus casillas van a la derecha.
 - Si tienes que robar y no te quedan cartas, pierdes, como en el juego de verdad.
+- Al ver tu mano inicial, la app te avisa si tiene muy pocas o demasiadas tierras.
+- El tapete se puede cambiar también en Ajustes → Pantalla.
 
 ### Guía de funciones
 - Nuevo apartado **✨ Funciones de la app** en el Grimorio y botón **❓ Ayuda** en la Biblioteca: qué hace cada cosa y cómo se usa.
 - La primera vez que usas algo nuevo (jugar sin cámara, escanear en vertical) sale una explicación corta.
 - «¿Cómo funciona?» paso a paso al importar un mazo.
+- Ajustes → General → «Volver a ver las explicaciones».
+
+### Decoración viva
+- El detector de la mano (unos 20 MB) no se descarga con «ahorro de datos» ni con conexión lenta.
 
 ### Importar mazos
 - Se guardan las **ediciones exactas** (las mismas ilustraciones) de Archidekt, Moxfield y de las listas con «(SET) número».

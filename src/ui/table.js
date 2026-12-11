@@ -1487,7 +1487,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       else help = lastCombat || `Turno de ${act.name} · ${STEP_INFO[s.step].name}`;
     }
     if (vdeck && typeof help === 'string') help = help
-      .replace(/pon cartas en el círculo para jugarlas/gi, 'toca una carta de tu mano para jugarla')
+      .replace(/pon cartas en el círculo para jugarlas/gi, 'arrastra o toca una carta de tu mano para jugarla')
       .replace(/poniéndolos en el círculo/gi, 'tocándolos en tu mano')
       .replace(/Pon un instantáneo en el círculo/g, 'Toca un instantáneo de tu mano')
       .replace(/en el círculo/gi, 'desde tu mano');

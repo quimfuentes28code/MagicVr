@@ -1793,3 +1793,4 @@ span.dc-pip { opacity: 1; width: 18px; height: 18px; cursor: default; }
 .ar-decor { position: absolute; z-index: 0; pointer-events: none; }
 .table-screen.no-cam .ar-decor { display: none; }
 .dc-exclusive { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; } .dc-exclusive small { margin-left: 4px; }
+.st-linkrow { display: flex; gap: 8px; } .st-linkrow input { flex: 1; }

@@ -10,3 +10,7 @@ verify_jwt = false
 # Igual que discord-voice: la app manda la clave pública. La función se protege
 # sola (límite diario por IP y por usuario, y las claves de las IA son secretos).
 verify_jwt = false
+
+[functions.deck-import]
+# Sólo lee listas de mazos públicas de webs conocidas: no necesita sesión.
+verify_jwt = false

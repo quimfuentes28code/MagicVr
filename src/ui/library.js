@@ -179,7 +179,7 @@ function decksView() {
   return h('div', { class: 'deck-view parchment' },
     h('div', { class: 'lib-decks' },
       h('button', { class: 'lib-deck lib-new', onClick: createDeckDialog }, h('span', { class: 'plus' }, '+'), h('b', {}, 'Nuevo mazo'), h('span', {}, 'Escanea tus cartas una a una')),
-      h('button', { class: 'lib-deck lib-new', onClick: importDialog }, h('span', { class: 'plus' }, '📥'), h('b', {}, 'Importar mazo'), h('span', {}, 'Pega una lista de Arena, Moxfield…')),
+      h('button', { class: 'lib-deck lib-new', onClick: importDialog }, h('span', { class: 'plus' }, '📥'), h('b', {}, 'Importar mazo'), h('span', {}, 'Desde un enlace (Moxfield, Archidekt…) o una lista')),
       ...tiles),
     !lib.decks.length ? h('p', { class: 'muted', style: { marginTop: '12px' } }, 'Aún no tienes mazos. Crea uno y ve poniendo tus cartas en el círculo: cada carta reconocida se añade sola.') : null);
 }

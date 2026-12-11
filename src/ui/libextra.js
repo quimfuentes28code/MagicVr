@@ -11,6 +11,7 @@ import { getPrices, getPrintInfo, getSets, printIdOf, mainPrice, euros } from '.
 import { cmSearch } from './price.js';
 import { loadCardDb, cardDbReady, cardByName } from '../carddb.js';
 import { missingOf, libraryOf, shuffle, parseDeckList } from '../decklist.js';
+import { deckFromUrl, sourceOf } from '../deckurl.js';
 
 export { missingOf };
 
@@ -222,11 +223,29 @@ export function playtest(deck, onBack) {
 export function importDialog() {
   const area = h('textarea', { class: 'field-input st-import', placeholder: '4 Lightning Bolt\n4 Monastery Swiftspear\n20 Mountain\n\n(o el texto exportado de Arena, Moxfield, Archidekt…)' });
   const name = h('input', { class: 'field-input', placeholder: 'Nombre del mazo', maxLength: 40, value: 'Mazo importado' });
-  const msg = h('p', { class: 'muted' }, 'Pega la lista. Las cartas que no tengas no se añaden a tu colección: después verás «Lo que falta».');
+  const msg = h('p', { class: 'muted' }, 'Pega el enlace o la lista. Las cartas que no tengas no se añaden a tu colección: después verás «Lo que falta».');
+  const link = h('input', { class: 'field-input', type: 'url', inputMode: 'url', placeholder: 'https://www.moxfield.com/decks/…', autocomplete: 'off' });
+  const fetchBtn = h('button', { class: 'act primary', onClick: () => bring() }, '🔗 Traer mazo');
+  async function bring(url = link.value.trim()) {
+    if (!url) { link.focus(); return; }
+    fetchBtn.disabled = true; msg.textContent = 'Trayendo el mazo…';
+    try {
+      const d = await deckFromUrl(url);
+      area.value = d.cards.map((c) => `${c.n} ${c.name}${c.cmd ? ' *CMDR*' : ''}`).join('\n');
+      if (d.name) name.value = d.name.slice(0, 40);
+      msg.textContent = `✔ ${d.cards.reduce((a, c) => a + c.n, 0)} cartas traídas de ${d.site}${d.format === 'commander' ? ' (Commander)' : ''}. Revisa la lista y pulsa «Importar».`;
+    } catch (e) { msg.textContent = '⚠ ' + e.message; }
+    fetchBtn.disabled = false;
+  }
+  link.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); bring(); } });
+  // si pegan un enlace en el cuadro de la lista, también vale
+  area.addEventListener('paste', () => setTimeout(() => { const v = area.value.trim(); if (!/\n/.test(v) && sourceOf(v)) { link.value = v; area.value = ''; bring(v); } }, 0));
   const close = sheet(h('div', {},
     h('h3', {}, '📥 Importar un mazo'),
-    h('label', { class: 'field-label' }, 'Nombre'), name,
-    h('label', { class: 'field-label', style: { marginTop: '10px', display: 'block' } }, 'Lista de cartas'), area, msg,
+    h('label', { class: 'field-label' }, 'Desde un enlace (Moxfield, Archidekt, MTGGoldfish, TappedOut, Deckstats, MTGTop8, AetherHub, Scryfall)'),
+    h('div', { class: 'st-linkrow' }, link, fetchBtn),
+    h('label', { class: 'field-label', style: { marginTop: '10px', display: 'block' } }, 'Nombre'), name,
+    h('label', { class: 'field-label', style: { marginTop: '10px', display: 'block' } }, 'O pega la lista de cartas'), area, msg,
     h('div', { class: 'actions', style: { marginTop: '12px' } },
       h('button', { class: 'act primary', onClick: async () => {
         const rows = parseDeckList(area.value);
@@ -253,5 +272,5 @@ export function importDialog() {
         L.deckScreen(deck.id);
       } }, 'Importar'),
       h('button', { class: 'act', onClick: () => close() }, 'Cancelar'))));
-  setTimeout(() => area.focus(), 50);
+  setTimeout(() => link.focus(), 50);
 }

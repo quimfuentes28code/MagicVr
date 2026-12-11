@@ -100,28 +100,53 @@ export function createTranslator(screen, video) {
     el.classList.add('ready');
   };
 
+  // Sólo se traduce la carta que estás enseñando: si deja de reconocerse con
+  // seguridad, si se aleja (se ve mucho más pequeña que cuando la acercaste) o si el
+  // lector deja de dar noticias, el texto se quita.
+  const GRACE = 600; // ms que se aguanta sin una lectura segura (sin parpadeos)
+  const SHRINK = 0.7; // más pequeña que esto (respecto a lo más cerca que estuvo) → apartada
+  let lastSure = 0;
+  let peak = 0; // tamaño máximo de la carta mostrada (px de alto en pantalla)
+  let watchdog = null;
+  // (el plazo NO se reinicia con cada fotograma: antes, mientras el lector siguiera
+  // mandando lecturas dudosas, se aplazaba sin fin y el texto no se iba nunca)
+  const soon = () => { if (!hideT) hideT = setTimeout(() => { hideT = null; hide(); }, 450); };
+  const keep = () => { clearTimeout(hideT); hideT = null; };
+  const reset = () => { shownOracle = null; peak = 0; lastSure = 0; };
+
   function update(o) {
     if (!translatorOn()) { hide(); key = null; return; }
+    clearTimeout(watchdog);
     if (!o || !o.oracle || !o.pts) {
-      clearTimeout(hideT);
-      hideT = setTimeout(hide, 450); // sin parpadeos si un fotograma no la ve
+      soon();
+      if (Date.now() - lastSure > GRACE) reset();
       return;
     }
-    // sólo cartas reconocidas (o la misma que ya estaba reconocida)
-    if (o.state === 'sure' || o.state === 'found') shownOracle = o.oracle;
-    if (o.oracle !== shownOracle) { clearTimeout(hideT); hideT = setTimeout(hide, 450); return; }
-    clearTimeout(hideT);
+    const strong = o.state === 'sure' || o.state === 'found';
+    const now = Date.now();
+    if (strong) {
+      if (o.oracle !== shownOracle) { shownOracle = o.oracle; peak = 0; }
+      lastSure = now;
+    }
+    // otra carta (sin reconocer aún) o demasiado tiempo sin una lectura segura
+    if (o.oracle !== shownOracle || now - lastSure > GRACE) { soon(); return; }
     const v = video.getBoundingClientRect();
     const sr = screen.getBoundingClientRect();
     const quad = o.pts.map((p) => [v.left - sr.left + p.x * v.width, v.top - sr.top + p.y * v.height]);
+    const size = (Math.hypot(quad[3][0] - quad[0][0], quad[3][1] - quad[0][1]) + Math.hypot(quad[2][0] - quad[1][0], quad[2][1] - quad[1][1])) / 2;
+    peak = Math.max(peak, size);
+    if (size < peak * SHRINK) { soon(); return; } // la has apartado hacia el fondo
+    keep();
     const m = matrix(quad);
     if (!m) return;
     el.style.transform = m;
     paint(o.oracle, translatorLang());
     el.classList.add('show');
+    // si el lector deja de avisar (se para, falla una lectura…), no se queda colgado
+    watchdog = setTimeout(() => { hide(); reset(); }, 1200);
   }
   const off = onPrefs((k) => { if (k === 'translate' && !translatorOn()) hide(); if (k === 'translateLang') key = null; });
-  return { update, destroy: () => { off(); el.remove(); }, get ready() { return ready; } };
+  return { update, destroy: () => { off(); clearTimeout(watchdog); clearTimeout(hideT); el.remove(); }, get ready() { return ready; } };
 }
 
 /** Botón «🌐 Traducir» + idioma (para el escáner). */

@@ -317,7 +317,7 @@ export class CardWatcher {
       ...(this.free ? { find: true, maxAng: 50, track: this.track || null, flip: !this.track && (this.flipTurn = ((this.flipTurn || 0) + 1) % 3) === 0 } : {}),
     });
     if (out && out.dbg && window.__visionDebugImg) window.__visionDebugImg({ ...out.dbg, v: vv, quad });
-    if (!out) return;
+    if (!out) { this.onOutline(null); return; }
     const { loc, k, enclosed, hq } = out;
     const res0 = out.res;
     // del recorte a píxeles del vídeo

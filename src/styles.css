@@ -1806,17 +1806,6 @@ span.dc-pip { opacity: 1; width: 18px; height: 18px; cursor: default; }
 .table-screen.no-cam[data-mat="custom"] .cam-shade { background: linear-gradient(rgba(0, 0, 0, .25), rgba(0, 0, 0, .35)), var(--mat-img, none) center / cover no-repeat, #0c0a08; }
 
 /* ---------- jugar sin cámara: tu mano en pantalla ---------- */
-.table-screen.virtual .summon, .table-screen.virtual .zoom-btn { display: none; }
-.vdeck { position: absolute; z-index: 6; left: 50%; bottom: 0; translate: -50% 0; display: flex; align-items: flex-end; gap: 10px; max-width: min(62vw, 900px); pointer-events: none; }
-.vdeck > * { pointer-events: auto; }
-.vhand-lib { flex: none; height: 40px; padding: 0 12px; font-size: 14px; margin-bottom: 70px; }
-.vhand { display: flex; align-items: flex-end; min-width: 0; padding: 0 8px; }
-/* las cartas asoman desde abajo y suben al pasar por encima */
-.vhand .vcard { --w: clamp(52px, 5.6vw, 92px); width: var(--w); flex: none; margin-left: calc(var(--w) * (-0.5 + 6 / (var(--n, 7) + 6) * 0.5)); transform: translateY(46%); transition: transform .15s, margin .15s; }
-.vhand .vcard:first-child { margin-left: 0; }
-.vhand .vcard:hover, .vhand .vcard:focus-visible { transform: translateY(-6%) scale(1.25); z-index: 2; }
-.vhand .vcard.playing { transform: translateY(0); outline: 2px solid var(--gold-hi, #f3c86b); border-radius: 6px; }
-@media (hover: none) { .vhand .vcard { transform: translateY(30%); } }
 .vcard { position: relative; aspect-ratio: 63 / 88; border-radius: 5%; padding: 0; background: #1a120b; box-shadow: 0 4px 12px rgba(0, 0, 0, .55); overflow: hidden; }
 .vcard img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .vcard-name { display: grid; place-items: center; height: 100%; padding: 4px; font-size: 11px; color: #f0e0b8; text-align: center; }
@@ -1842,15 +1831,6 @@ span.dc-pip { opacity: 1; width: 18px; height: 18px; cursor: default; }
 .mat-opt[data-mat="custom"] .mat-swatch { background: repeating-linear-gradient(45deg, rgba(255, 255, 255, .08) 0 6px, transparent 6px 12px), #2a2420; }
 .seg.wrap { flex-wrap: wrap; }
 
-/* en horizontal, tu mano ocupa el hueco del círculo de invocación (que sin cámara no se usa) */
-@media (min-aspect-ratio: 5/4) {
-  .table-screen.virtual .vdeck { left: auto; right: 1.4vw; top: var(--sy); bottom: auto; translate: 0 -50%; width: min(27vw, 380px); max-width: none; flex-direction: column; align-items: stretch; gap: 8px; }
-  .table-screen.virtual .vhand-lib { margin: 0; align-self: center; }
-  .table-screen.virtual .vhand { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 6px; padding: 0; max-height: calc(var(--sh) * 1.25); overflow-y: auto; overflow-x: hidden; }
-  .table-screen.virtual .vhand .vcard { width: auto; margin: 0; transform: none; }
-  .table-screen.virtual .vhand .vcard:hover, .table-screen.virtual .vhand .vcard:focus-visible { transform: translateY(-3px); box-shadow: 0 0 0 2px var(--gold-hi, #f3c86b), 0 6px 16px rgba(0, 0, 0, .6); }
-  .table-screen.virtual .vhand .vcard.playing { transform: none; }
-}
 
 /* ---------- escáner en vertical (móvil en una mano, la carta en la otra) ---------- */
 body.allow-portrait .rotate-hint { display: none !important; }
@@ -1871,3 +1851,71 @@ body.allow-portrait .rotate-hint { display: none !important; }
   .scan-screen.vertical .scan-item span { flex: none; }
   .scan-screen.vertical .row-btns .act { flex: 1; padding: 10px 6px; font-size: 15px; }
 }
+
+/* La mano va en su propia franja, entre la mesa y la barra de abajo: no tapa nada.
+   Plegada, sólo queda la pestaña. */
+.table-screen.virtual .summon, .table-screen.virtual .zoom-btn { display: none; }
+.vdeck { position: absolute; left: 0; right: 0; bottom: var(--hud-h, 64px); z-index: 6; display: flex; flex-direction: column; align-items: flex-start; padding: 0 max(8px, env(safe-area-inset-left)) 0; pointer-events: none; }
+.vdeck .vhand-bar { align-self: stretch; }
+.vdeck > * { pointer-events: auto; }
+.vhand-bar { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.vhand-tab { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 14px 14px 0 0; border: 1px solid rgba(247, 220, 143, .45); border-bottom: 0; background: linear-gradient(#3a2614, #1d130a); color: var(--gold-hi, #f7dc8f); font-family: var(--title); font-size: 12px; letter-spacing: .06em; }
+.vdeck.closed .vhand-tab { border-radius: 14px; border-bottom: 1px solid rgba(247, 220, 143, .45); }
+.vhand-n { min-width: 20px; padding: 0 6px; border-radius: 10px; background: rgba(247, 220, 143, .2); font-size: 12px; }
+.vhand-chev { font-size: 11px; opacity: .8; }
+.vhand-actions { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.vhand-actions::-webkit-scrollbar { display: none; }
+.vhand-actions .act { flex: none; white-space: nowrap; }
+.vhand-actions .act.dim { opacity: .6; }
+.vhand-sel { flex: none; max-width: 30vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--title); font-size: 13px; color: var(--gold-hi, #f7dc8f); text-shadow: 0 1px 3px #000; }
+.vhand-tip { font-size: 12px; font-style: italic; color: rgba(243, 230, 200, .7); white-space: nowrap; }
+.vhand-lib { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 14px; border: 1px solid rgba(247, 220, 143, .45); background: rgba(20, 13, 6, .85); color: #f3e6c8; font-size: 13px; }
+.vdeck.closed .vhand { display: none; }
+.vhand { align-self: stretch; display: flex; align-items: flex-end; justify-content: center; gap: 0; padding: 6px 6px 4px; border-radius: 0 12px 0 0; background: linear-gradient(rgba(10, 7, 4, .35), rgba(10, 7, 4, .85)); border-top: 1px solid rgba(247, 220, 143, .25); overflow-x: auto; overflow-y: visible; scrollbar-width: thin; }
+/* tamaño: que quepa en el móvil en horizontal sin comerse la mesa */
+.vhand .vcard { --h: clamp(70px, 21vh, 150px); height: var(--h); width: auto; aspect-ratio: 63 / 88; flex: none; margin-left: calc(var(--h) * -0.16); transition: transform .14s, box-shadow .14s; }
+.vhand .vcard:first-child { margin-left: 0; }
+.vhand .vcard.ok { box-shadow: 0 0 0 2px rgba(125, 255, 154, .75), 0 4px 10px rgba(0, 0, 0, .6); }
+.vhand .vcard.sel { transform: translateY(-10px) scale(1.06); z-index: 2; box-shadow: 0 0 0 3px var(--gold-hi, #f7dc8f), 0 8px 18px rgba(0, 0, 0, .7); }
+.vhand .vcard.playing { opacity: .55; }
+@media (hover: hover) { .vhand .vcard:hover { transform: translateY(-6px); z-index: 2; } .vhand .vcard.sel:hover { transform: translateY(-10px) scale(1.06); } }
+@media (max-height: 460px) { .vhand .vcard { --h: clamp(64px, 24vh, 104px); } .vhand-sel { max-width: 22vw; } .vhand-bar { min-height: 28px; } }
+.vdeck.closed .vhand-actions { display: none; }
+.vdeck.closed .vhand-tab { margin: 0 auto 4px; box-shadow: 0 4px 12px rgba(0, 0, 0, .6); }
+.vdeck.closed .vhand-lib { position: absolute; right: max(8px, env(safe-area-inset-right)); bottom: 4px; }
+/* sin cámara, tus casillas van pegadas a la derecha y sin salirse de la pantalla */
+.table-screen.virtual .zones-free { left: auto; right: max(8px, env(safe-area-inset-right)); translate: 0 -50%; height: min(var(--zh), 24vw); }
+@media (min-height: 600px) {
+  .table-screen.virtual { grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-areas: 'top' 'mid' 'hand' 'hud'; }
+  .table-screen.virtual .vdeck { position: relative; bottom: auto; grid-area: hand; }
+  .table-screen.virtual .vdeck.closed .vhand-lib { bottom: 2px; }
+}
+/* plegada sola mientras eliges objetivos o combates (la pestaña la vuelve a sacar) */
+.vdeck.auto-hidden .vhand, .vdeck.auto-hidden .vhand-actions { display: none; }
+.vdeck.auto-hidden .vhand-tab { margin: 0 auto 4px; border-radius: 14px; border-bottom: 1px solid rgba(247, 220, 143, .45); }
+
+/* ---------- guía de funciones y explicaciones de una vez ---------- */
+.guide { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.guide-item { border-radius: 10px; border: 1px solid rgba(120, 80, 30, .35); background: rgba(255, 248, 230, .35); padding: 6px 12px; }
+.guide-item summary { cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 16px; list-style: none; }
+.guide-item summary::-webkit-details-marker { display: none; }
+.guide-item summary::after { content: '▸'; margin-left: auto; opacity: .6; transition: transform .2s; }
+.guide-item[open] summary::after { transform: rotate(90deg); }
+.guide-ico { font-size: 22px; width: 30px; text-align: center; }
+.guide-where { margin: 2px 0 6px; font-size: 14px; font-style: italic; opacity: .85; }
+.guide-item ol { margin: 4px 0 8px; padding-left: 22px; }
+.guide-item li { margin: 4px 0; line-height: 1.4; }
+.guide-note { margin: 4px 0 8px; font-size: 14px; padding: 6px 10px; border-radius: 8px; background: rgba(247, 220, 143, .35); }
+.help-btn { margin-left: auto; }
+.howto { margin: 4px 0 10px; padding: 6px 10px; border-radius: 10px; background: rgba(255, 248, 230, .45); border: 1px solid rgba(120, 80, 30, .3); }
+.howto summary { cursor: pointer; font-weight: bold; }
+.howto ol { margin: 6px 0; padding-left: 20px; }
+.howto li { margin: 3px 0; }
+.tip-once { position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .45); animation: fadeIn .2s; }
+.tip-once.closing { opacity: 0; transition: opacity .2s; }
+.tip-card { max-width: min(460px, 92vw); max-height: calc(100vh - 32px); overflow-y: auto; padding: 16px 20px; border-radius: 14px; box-shadow: 0 10px 40px rgba(0, 0, 0, .6); }
+.tip-card h3 { margin: 0 0 8px; }
+.tip-card ul { margin: 0 0 12px; padding-left: 20px; }
+.tip-card li { margin: 5px 0; line-height: 1.4; }
+.tip-card .act { width: 100%; }
+.intro-card { max-height: calc(100% - 12px); overflow-y: auto; }

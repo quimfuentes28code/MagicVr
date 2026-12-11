@@ -4,7 +4,8 @@
 // «deck-import» (index.ts), que hace de intermediario cuando la web no deja que
 // la app la lea directamente.
 //
-// Resultado común: { name, format: 'commander' | '1v1', cards: [{ n, name, cmd }] }
+// Resultado común: { name, format: 'commander' | '1v1', cards: [{ n, name, cmd, sid?, set?, cn? }] }
+// (sid: id de Scryfall de la edición exacta; set/cn: edición y número, si la lista los trae)
 // (sin banquillo ni «maybeboard»).
 
 /** De qué web es el enlace y de dónde se saca la lista. null si no la conocemos. */
@@ -48,35 +49,54 @@ export const ALLOWED_HOSTS = ['api2.moxfield.com', 'api.moxfield.com', 'archidek
 
 const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
-/** Lista en texto: «4 Lightning Bolt», «1x Sol Ring (CMM) 410», secciones Commander / Sideboard… */
+/**
+ * Lista en texto: «4 Lightning Bolt», «1x Sol Ring (CMM) 410», «Sol Ring» (1 copia),
+ * secciones Commander / Sideboard, cabeceras «Creatures (20)»…
+ * Banquillo al estilo MTGO/Arena: un último bloque corto (≤15) tras una línea en blanco,
+ * cuando antes ya hay un mazo completo (≥40). Otros bloques separados por líneas en
+ * blanco (categorías) cuentan todos como mazo.
+ */
 export function parseText(text) {
-  const out = [];
+  const blocks = [[]];
   let section = 'main';
-  let sawBlank = false;
   for (let raw of String(text || '').split(/\r?\n/)) {
     raw = raw.trim();
-    if (!raw) { if (out.length) sawBlank = true; continue; }
+    if (!raw) { if (blocks[blocks.length - 1].length) blocks.push([]); continue; }
     if (raw.startsWith('//') || raw.startsWith('#')) {
       if (/side/i.test(raw)) section = 'side';
       else if (/command/i.test(raw)) section = 'cmd';
+      else if (/main|deck/i.test(raw)) section = 'main';
       continue;
     }
     const head = raw.toLowerCase().replace(/[:\s]+$/, '');
     if (/^(deck|mazo|main|mainboard|principal)$/.test(head)) { section = 'main'; continue; }
     if (/^(commander|commanders|comandante)$/.test(head)) { section = 'cmd'; continue; }
-    if (/^(sideboard|banquillo|maybeboard|companion|compañero|tokens?)$/.test(head)) { section = 'side'; continue; }
+    if (/^(sideboard|banquillo|maybeboard|considering|companion|compañero|tokens?)$/.test(head)) { section = 'side'; continue; }
+    if (/^(creatures?|criaturas?|lands?|tierras?|instants?|instantáneos?|sorcer(y|ies)|conjuros?|artifacts?|artefactos?|enchantments?|encantamientos?|planeswalkers?|battles?|batallas?|others?|otros?|spells?|hechizos?)\s*\(?\d*\)?$/i.test(head)) continue;
     if (/^sb:\s*/i.test(raw)) continue;
-    const m = /^(\d+)\s*x?\s+(.+)$/i.exec(raw);
+    const m = /^(\d+)\s*x?\s+(.+)$/i.exec(raw) || /^()([A-Za-zÀ-ÿ"'].{1,140})$/.exec(raw);
     if (!m) continue;
-    // MTGO/MTGGoldfish: el banquillo va tras una línea en blanco
-    if (sawBlank && section === 'main' && out.reduce((a, c) => a + c.n, 0) >= 40) section = 'side';
     let name = m[2].trim();
     const isCmd = /\*cmdr\*/i.test(name) || section === 'cmd';
-    name = name.replace(/\*cmdr\*/ig, '').replace(/\s+\*[^*]+\*$/, '').replace(/\s+\([A-Z0-9]{2,6}\)(\s+\S+)?$/i, '').replace(/\s+#\S+$/, '').replace(/\s+\[[^\]]+\]$/, '').trim();
+    name = name.replace(/\*cmdr\*/ig, '').replace(/\s+\*[^*]+\*$/, '').trim();
+    // edición y número: «Sol Ring (CMM) 410» (Arena/Moxfield) o «Sol Ring [CMM]»
+    let set = null, cn = null;
+    const ed = /\s+\(([A-Z0-9]{2,6})\)(?:\s+(\S+))?$/i.exec(name);
+    if (ed) { set = ed[1].toLowerCase(); cn = ed[2] || null; name = name.slice(0, ed.index); }
+    name = name.replace(/\s+#\S+$/, '').replace(/\s+\[[^\]]+\]$/, '').trim();
     if (section === 'side' || !name) continue;
-    out.push({ n: Math.max(1, Math.min(99, Number(m[1]) || 1)), name: clean(name), cmd: isCmd });
+    const row = { n: Math.max(1, Math.min(99, Number(m[1]) || 1)), name: clean(name), cmd: isCmd };
+    if (set) { row.set = set; if (cn && /^[\w★-]+$/.test(cn)) row.cn = cn; }
+    blocks[blocks.length - 1].push(row);
   }
-  return out;
+  const full = blocks.filter((b) => b.length);
+  const count = (b) => b.reduce((a, c) => a + c.n, 0);
+  if (full.length >= 2) {
+    const last = full[full.length - 1];
+    const before = full.slice(0, -1).reduce((a, b) => a + count(b), 0);
+    if (before >= 40 && count(last) <= 15 && !last.some((c) => c.cmd)) full.pop();
+  }
+  return full.flat();
 }
 
 /** Moxfield (v3 «boards» o v2 «mainboard»). */
@@ -86,7 +106,12 @@ export function parseMoxfield(j) {
   const board = (b, cmd) => {
     if (!b) return;
     const list = b.cards ? Object.values(b.cards) : Object.entries(b).map(([name, v]) => ({ ...v, card: v.card || { name } }));
-    for (const x of list) if (x && x.card && x.card.name) cards.push({ n: Number(x.quantity) || 1, name: clean(x.card.name), cmd });
+    for (const x of list) {
+      if (!x || !x.card || !x.card.name) continue;
+      const row = { n: Number(x.quantity) || 1, name: clean(x.card.name), cmd };
+      if (/^[0-9a-f-]{36}$/.test(x.card.scryfall_id || '')) row.sid = x.card.scryfall_id;
+      cards.push(row);
+    }
   };
   if (j.boards) { board(j.boards.commanders, true); board(j.boards.mainboard, false); board(j.boards.companions, false); }
   else { board(j.commanders, true); board(j.mainboard, false); }
@@ -105,7 +130,9 @@ export function parseArchidekt(j) {
     if (cats.some((c) => outCats.has(c))) continue;
     const name = x.card && ((x.card.oracleCard && x.card.oracleCard.name) || x.card.name || (x.card.displayName));
     if (!name) continue;
-    cards.push({ n: Number(x.quantity) || 1, name: clean(name), cmd: cats.includes('Commander') });
+    const row = { n: Number(x.quantity) || 1, name: clean(name), cmd: cats.includes('Commander') };
+    if (/^[0-9a-f-]{36}$/.test((x.card && x.card.uid) || '')) row.sid = x.card.uid; // edición exacta (id de Scryfall)
+    cards.push(row);
   }
   return { name: clean(j.name), format: j.deckFormat === 3 || cards.some((c) => c.cmd) ? 'commander' : '1v1', cards };
 }

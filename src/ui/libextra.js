@@ -7,11 +7,12 @@
 
 import { h, clear, sheet, toast, manaColor } from './dom.js';
 import { libApi as L } from './library.js';
-import { getPrices, getPrintInfo, getSets, printIdOf, mainPrice, euros } from '../prices.js';
+import { getPrices, getPrintInfo, getSets, printIdOf, mainPrice, euros, printIdsBySetNumber } from '../prices.js';
 import { cmSearch } from './price.js';
-import { loadCardDb, cardDbReady, cardByName } from '../carddb.js';
+import { loadCardDb, cardDbReady, cardByName, imageUrl } from '../carddb.js';
 import { missingOf, libraryOf, shuffle, parseDeckList } from '../decklist.js';
 import { deckFromUrl, sourceOf } from '../deckurl.js';
+import { tipSeen, markSeen } from './guide.js';
 
 export { missingOf };
 
@@ -226,12 +227,15 @@ export function importDialog() {
   const msg = h('p', { class: 'muted' }, 'Pega el enlace o la lista. Las cartas que no tengas no se añaden a tu colección: después verás «Lo que falta».');
   const link = h('input', { class: 'field-input', type: 'url', inputMode: 'url', placeholder: 'https://www.moxfield.com/decks/…', autocomplete: 'off' });
   const fetchBtn = h('button', { class: 'act primary', onClick: () => bring() }, '🔗 Traer mazo');
+  let fetched = null; // lo traído del enlace (con la edición exacta de cada carta)
+  const toText = (cards) => cards.map((c) => `${c.n} ${c.name}${c.set ? ` (${c.set.toUpperCase()})${c.cn ? ' ' + c.cn : ''}` : ''}${c.cmd ? ' *CMDR*' : ''}`).join('\n');
   async function bring(url = link.value.trim()) {
     if (!url) { link.focus(); return; }
     fetchBtn.disabled = true; msg.textContent = 'Trayendo el mazo…';
     try {
       const d = await deckFromUrl(url);
-      area.value = d.cards.map((c) => `${c.n} ${c.name}${c.cmd ? ' *CMDR*' : ''}`).join('\n');
+      fetched = d;
+      area.value = toText(d.cards);
       if (d.name) name.value = d.name.slice(0, 40);
       msg.textContent = `✔ ${d.cards.reduce((a, c) => a + c.n, 0)} cartas traídas de ${d.site}${d.format === 'commander' ? ' (Commander)' : ''}. Revisa la lista y pulsa «Importar».`;
     } catch (e) { msg.textContent = '⚠ ' + e.message; }
@@ -240,8 +244,18 @@ export function importDialog() {
   link.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); bring(); } });
   // si pegan un enlace en el cuadro de la lista, también vale
   area.addEventListener('paste', () => setTimeout(() => { const v = area.value.trim(); if (!/\n/.test(v) && sourceOf(v)) { link.value = v; area.value = ''; bring(v); } }, 0));
+  const firstTime = !tipSeen('import-howto');
+  const howTo = h('details', { class: 'howto', open: firstTime },
+    h('summary', {}, '¿Cómo funciona?'),
+    h('ol', {},
+      h('li', {}, 'En la web del mazo (Moxfield, Archidekt…), abre el mazo y copia la dirección de la página: «Compartir» → «Copiar enlace», o la barra de direcciones.'),
+      h('li', {}, 'Pégala aquí abajo y pulsa «🔗 Traer mazo». La lista aparece en el cuadro grande.'),
+      h('li', {}, 'Revisa el nombre y la lista, y pulsa «Importar». Se guardan también las ediciones exactas si la web las da.')),
+    h('p', { class: 'muted small' }, '¿No funciona el enlace? En la web del mazo usa «Exportar» → texto (Arena o MTGO), cópialo y pégalo en el cuadro grande: funciona igual.'));
+  if (firstTime) markSeen('import-howto'); // la explicación sólo se abre sola la primera vez
   const close = sheet(h('div', {},
     h('h3', {}, '📥 Importar un mazo'),
+    howTo,
     h('label', { class: 'field-label' }, 'Desde un enlace (Moxfield, Archidekt, MTGGoldfish, TappedOut, Deckstats, MTGTop8, AetherHub, Scryfall)'),
     h('div', { class: 'st-linkrow' }, link, fetchBtn),
     h('label', { class: 'field-label', style: { marginTop: '10px', display: 'block' } }, 'Nombre'), name,
@@ -251,6 +265,14 @@ export function importDialog() {
         const rows = parseDeckList(area.value);
         if (!rows.length) { msg.textContent = 'No he encontrado ninguna carta en el texto.'; return; }
         if (!cardDbReady()) { msg.textContent = 'Abriendo la base de cartas…'; try { await loadCardDb(); } catch { msg.textContent = 'No se pudo cargar la base de cartas.'; return; } }
+        // la edición exacta de cada carta: la que trajo el enlace o la que pone la lista «(SET) número»
+        const sids = new Map();
+        if (fetched) for (const c of fetched.cards) if (c.sid) sids.set(c.name.toLowerCase(), c.sid);
+        const withSet = rows.filter((r) => r.set && r.cn && !sids.has(r.name.toLowerCase()));
+        if (withSet.length) {
+          msg.textContent = 'Buscando las ediciones…';
+          try { const m = await printIdsBySetNumber(withSet); for (const r of withSet) { const id = m.get(r.set + '/' + r.cn); if (id) sids.set(r.name.toLowerCase(), id); } } catch { /* sin conexión: la edición por defecto */ }
+        }
         const lib = L.reload();
         const total = rows.reduce((a, r) => a + r.n, 0);
         const deck = L.newDeck(name.value.trim() || 'Mazo importado', total >= 90 || rows.some((r) => r.cmd) ? 'commander' : '1v1');
@@ -260,7 +282,8 @@ export function importDialog() {
           if (!card) { unknown.push(r.name); continue; }
           // si ya la tienes en la colección, se usa tu edición
           const owned = Object.values(lib.collection).find((e) => e.id === card.id);
-          const e = owned ? { ...owned } : L.entryOf(card);
+          const sid = sids.get(r.name.toLowerCase());
+          const e = owned ? { ...owned } : L.entryOf(sid ? { ...card, image: imageUrl(sid) } : card);
           delete e.n;
           const k = L.keyOf(e);
           if (deck.cards[k]) deck.cards[k].n += r.n; else deck.cards[k] = { ...e, n: r.n };

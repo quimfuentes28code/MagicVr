@@ -11,6 +11,7 @@ import { CardWatcher, preloadVision } from '../vision.js';
 import { displayName } from '../engine/game.js';
 import { cardByOracle } from '../carddb.js';
 import { lockOrientation, isPortrait } from '../orientation.js';
+import { featureGuide, tipOnce } from './guide.js';
 import { sfx } from './sfx.js';
 import { buzz } from '../native.js';
 import { creatorView, openBuilder, reviewSavedDeck } from './deckcreator.js';
@@ -161,7 +162,8 @@ function libraryHome(tab = 'decks') {
     h('button', { class: 'sigil-opt' + (tab === 'decks' ? ' on' : ''), onClick: () => libraryHome('decks') }, icon('cards'), `Mis mazos (${lib.decks.length})`),
     h('button', { class: 'sigil-opt' + (tab === 'coll' ? ' on' : ''), onClick: () => libraryHome('coll') }, icon('book'), `Mi colección (${countOf(lib.collection)})`),
     h('button', { class: 'sigil-opt' + (tab === 'creator' ? ' on' : ''), onClick: () => libraryHome('creator') }, '🧙 Creador de mazos'),
-    h('button', { class: 'sigil-opt' + (tab === 'stats' ? ' on' : ''), onClick: () => libraryHome('stats') }, '📊 Estadísticas'));
+    h('button', { class: 'sigil-opt' + (tab === 'stats' ? ' on' : ''), onClick: () => libraryHome('stats') }, '📊 Estadísticas'),
+    h('button', { class: 'sigil-opt help-btn', title: 'Cómo funciona cada cosa', onClick: () => sheet(h('div', {}, h('h3', {}, '❓ Cómo funciona'), featureGuide())) }, '❓ Ayuda'));
   const body = tab === 'decks' ? decksView() : tab === 'creator' ? creatorView() : tab === 'stats' ? statsView() : collectionView();
   clear(root).append(shell('Biblioteca', goBack, h('div', { class: 'book', 'data-size': tileSize }, tabs, body)));
 }
@@ -581,6 +583,12 @@ function scanScreen({ deckId = null, collection = false, portrait = null }) {
   paintCount();
   paintMode();
   if (portrait) {
+    tipOnce('scan-vertical', '📱 Escanear en vertical', [
+      'Sujeta el móvil con una mano y enseña cada carta con la otra, delante de la cámara.',
+      'Cada carta reconocida se añade sola (suena y vibra). Abajo ves las últimas, con su precio.',
+      'Para otra copia de la misma carta, quítala y vuelve a ponerla.',
+      'Si la pantalla no gira sola, gira tú el móvil.',
+    ]);
     // con el móvil ya en vertical, la cámara llena la parte de arriba de la pantalla
     const fit = () => { if (!screen.isConnected) { window.removeEventListener('resize', fit); return; } if (isPortrait()) video.dataset.fit = 'cover'; else delete video.dataset.fit; };
     window.addEventListener('resize', fit);

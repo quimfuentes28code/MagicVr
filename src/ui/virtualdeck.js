@@ -6,6 +6,7 @@
 import { h, clear, sheet, toast } from './dom.js';
 import { cardInfo } from './cardview.js';
 import { player, displayName } from '../engine/game.js';
+import { tipOnce } from './guide.js';
 
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 let uidSeq = 1;
@@ -16,7 +17,7 @@ const small = (url) => (url ? url.replace('/normal/', '/small/') : null);
  * cards: cartas del mazo (una por copia, sin el comandante) · commander: carta o null
  * onPlay(card): juega la carta (el mismo camino que una carta vista por la cámara)
  */
-export function createVirtualDeck({ session, cards, commander = null, onPlay }) {
+export function createVirtualDeck({ session, cards, commander = null, onPlay, canPlay = null, onCount = null }) {
   const me = () => session.me;
   let library = shuffle(cards.map(withUid));
   let hand = library.splice(0, 7);
@@ -29,27 +30,67 @@ export function createVirtualDeck({ session, cards, commander = null, onPlay }) 
   let busy = false;
   let lastPlayed = null; // por si deshaces la jugada
 
-  const bar = h('div', { class: 'vhand' });
-  const libBtn = h('button', { class: 'vhand-lib rune-btn', title: 'Tu biblioteca', onClick: () => libraryMenu() });
-  const wrap = h('div', { class: 'vdeck' }, libBtn, bar);
+  // ---------------------------------------------------------- la mano en pantalla
+  // Abajo, como en los juegos de cartas del móvil: se pliega para dejar ver la mesa.
+  let open = true;
+  try { open = localStorage.getItem('mtgvr-vhand-open') !== '0'; } catch { /* */ }
+  let selected = null; // carta tocada (muestra sus acciones)
+  const cardsRow = h('div', { class: 'vhand' });
+  const tab = h('button', { class: 'vhand-tab', onClick: () => { if (autoHidden) { override = true; autoHide(false, true); setOpen(true); } else setOpen(!open); } });
+  const actions = h('div', { class: 'vhand-actions' });
+  const libBtn = h('button', { class: 'vhand-lib', title: 'Tu biblioteca: robar, mirar, buscar, barajar…', onClick: () => libraryMenu() });
+  const wrap = h('div', { class: 'vdeck' }, h('div', { class: 'vhand-bar' }, tab, actions, libBtn), cardsRow);
+  let onResize = null;
 
-  function paint() {
-    libBtn.textContent = `📚 ${library.length}`;
-    clear(bar).append(...hand.map((c) => h('button', { class: 'vcard' + (pending && pending.vuid === c.vuid ? ' playing' : ''), title: displayName(c), onClick: () => cardMenu(c) },
-      small(c.image) ? h('img', { src: small(c.image), alt: displayName(c), draggable: 'false' }) : h('span', { class: 'vcard-name' }, displayName(c)))));
-    bar.style.setProperty('--n', hand.length);
-    bar.style.setProperty('--cols', hand.length > 12 ? 6 : hand.length > 8 ? 5 : 4);
+  let autoHidden = false;
+  let override = false; // la sacaste tú durante el combate: no se vuelve a esconder hasta que acabe
+  function autoHide(v, force = false) {
+    if (!force) { if (!v) override = false; else if (override) v = false; }
+    if (v === autoHidden) return;
+    autoHidden = v;
+    wrap.classList.toggle('auto-hidden', v);
+    onResize && onResize();
   }
 
-  function cardMenu(c) {
-    let close;
-    close = sheet(cardInfo(c, h('div', { class: 'row-btns' },
-      h('button', { class: 'act primary', onClick: () => { close(); play(c); } }, c.isLand ? 'Jugar tierra' : 'Jugar'),
-      h('button', { class: 'act', onClick: () => { close(); discard(c, 'la descartas'); } }, 'Descartar'))));
+  function setOpen(v) {
+    open = v;
+    try { localStorage.setItem('mtgvr-vhand-open', v ? '1' : '0'); } catch { /* */ }
+    if (!v) selected = null;
+    paint();
+    onResize && onResize();
+  }
+
+  const face = (c) => (small(c.image) ? h('img', { src: small(c.image), alt: displayName(c), draggable: 'false', loading: 'lazy' }) : h('span', { class: 'vcard-name' }, displayName(c)));
+
+  function paint() {
+    wrap.classList.toggle('closed', !open);
+    if (selected && !hand.some((x) => x.vuid === selected.vuid)) selected = null;
+    tab.replaceChildren(h('span', { class: 'vhand-chev' }, open ? '▾' : '▴'), h('b', {}, 'Tu mano'), h('span', { class: 'vhand-n' }, String(hand.length)));
+    tab.title = open ? 'Esconder tu mano (para ver mejor la mesa)' : 'Sacar tu mano';
+    libBtn.replaceChildren(h('span', {}, '📚'), h('b', {}, String(library.length)));
+    // acciones de la carta tocada
+    if (selected && open) {
+      const c = selected;
+      const ok = canPlay ? canPlay(c) : true;
+      actions.replaceChildren(
+        h('span', { class: 'vhand-sel' }, displayName(c)),
+        h('button', { class: 'act small primary' + (ok ? '' : ' dim'), title: ok ? '' : 'Ahora no se puede jugar (turno, fase o maná): la app te dirá por qué', onClick: () => play(c) }, c.isLand ? '▶ Jugar tierra' : '▶ Jugar'),
+        h('button', { class: 'act small', onClick: () => sheet(cardInfo(c)) }, '🔍 Ver'),
+        h('button', { class: 'act small', onClick: () => { discard(c, 'la descartas'); } }, 'Descartar'),
+        h('button', { class: 'act small', title: 'Cerrar', onClick: () => { selected = null; paint(); } }, '✕'));
+    } else actions.replaceChildren(open && hand.length ? h('span', { class: 'vhand-tip' }, 'Toca una carta para jugarla') : null);
+    clear(cardsRow).append(...hand.map((c) => h('button', {
+      class: 'vcard' + (pending && pending.vuid === c.vuid ? ' playing' : '') + (selected && selected.vuid === c.vuid ? ' sel' : '') + (started && canPlay && canPlay(c) ? ' ok' : ''),
+      title: displayName(c),
+      onClick: () => { selected = selected && selected.vuid === c.vuid ? null : c; paint(); },
+    }, face(c))));
+    cardsRow.style.setProperty('--n', hand.length);
+    onCount && onCount(library.length);
   }
 
   function play(c) {
     if (!started) { toast('Primero decide si te quedas la mano.', 'info'); return; }
+    selected = null;
     pending = c; pendingAt = Date.now();
     paint();
     onPlay(c);
@@ -100,6 +141,7 @@ export function createVirtualDeck({ session, cards, commander = null, onPlay }) 
       // avisos de la partida que piden mirar tu biblioteca
       for (const e of s.events) {
         if (e.id <= lastEvent) continue;
+        if (e.kind === 'illegal' && pending && (e.to === me() || e.player === me())) pending = null; // no se pudo jugar
         if (e.to !== me() || !e.virt || !started) continue;
         const v = e.virt;
         if (v.kind === 'tutor') { tutorOwed += v.n; later((done) => searchFor(v.n, v.what, done)); }
@@ -115,7 +157,7 @@ export function createVirtualDeck({ session, cards, commander = null, onPlay }) 
         lastPlayed = pending;
         pending = null;
         prevHC -= 1;
-      } else if (pending && Date.now() - pendingAt > 90000) pending = null;
+      } else if (pending && Date.now() - pendingAt > 20000) pending = null;
       if (started) {
         const want = hc - tutorOwed;
         if (want > hand.length) drawN(want - hand.length); // has robado
@@ -257,7 +299,16 @@ export function createVirtualDeck({ session, cards, commander = null, onPlay }) 
     const keep = () => {
       const free = session.state.players.length > 2 ? 1 : 0; // Commander: el primer mulligan es gratis
       const bottom = Math.max(0, mulligans - free);
-      const done = () => { started = true; prevHC = hand.length; session.dispatch({ t: 'hand', target: me(), set: hand.length }); paint(); onKeep(); };
+      const done = () => {
+        started = true; prevHC = hand.length; session.dispatch({ t: 'hand', target: me(), set: hand.length }); paint(); onKeep();
+        tipOnce('virtual-hand', '🃏 Jugar sin cámara', [
+          'Tu mano está abajo. Toca una carta para ver sus botones: ▶ Jugar, 🔍 Ver o Descartar.',
+          'Las cartas con borde verde se pueden jugar ahora mismo.',
+          '«▾ Tu mano» la esconde para ver la mesa entera; vuelve a tocarla para sacarla. Se aparta sola mientras eliges objetivos o combates.',
+          'Toca tu «Mazo» (o 📚) para robar, mirar las de arriba, buscar, moler o barajar.',
+          'Cuando una carta diga «busca», «adivina» o «vigila», te saldrá una ventana para elegir.',
+        ]);
+      };
       if (!bottom) { done(); return; }
       const chosen = new Set();
       const grid = h('div', { class: 'vpick' });
@@ -331,5 +382,5 @@ export function createVirtualDeck({ session, cards, commander = null, onPlay }) 
   const unsub = session.subscribe(sync);
   /** «Deshacer»: la última carta jugada vuelve a tu mano (antes de que la partida lo deshaga). */
   function undone() { if (lastPlayed) { hand.push(lastPlayed); prevHC += 1; lastPlayed = null; paint(); } }
-  return { el: wrap, openingHand, undone, get library() { return library; }, get hand() { return hand; }, destroy() { unsub && unsub(); wrap.remove(); } };
+  return { el: wrap, openingHand, undone, libraryMenu: () => libraryMenu(), autoHide, refresh: () => paint(), set onResize(f) { onResize = f; }, get library() { return library; }, get hand() { return hand; }, destroy() { unsub && unsub(); wrap.remove(); } };
 }

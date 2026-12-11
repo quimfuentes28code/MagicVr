@@ -45,3 +45,16 @@ test('Archidekt: comandante y sin maybeboard', () => {
 test('si la web devuelve una página en vez de la lista, no se inventa nada', () => {
   assert.equal(parseSource('text', '<!DOCTYPE html><html>Cloudflare</html>'), null);
 });
+
+test('Archidekt y Moxfield traen la edición exacta (id de Scryfall)', async () => {
+  const { parseArchidekt, parseMoxfield } = await import('../supabase/functions/deck-import/logic.js');
+  const a = parseArchidekt({ name: 'cloud standard', deckFormat: 1, categories: [{ name: 'Land', includedInDeck: true }, { name: 'Maybeboard', includedInDeck: false }], cards: [
+    { quantity: 3, categories: ['Evasion'], card: { uid: 'bd2db3f5-fd0d-4817-af90-6bea1f07e16b', oracleCard: { name: 'Item Shopkeep' } } },
+    { quantity: 13, categories: ['Land'], card: { uid: '09ac862f-0a51-44dd-b86f-9412b8218b13', oracleCard: { name: 'Plains' } } },
+    { quantity: 1, categories: ['Maybeboard'], card: { uid: 'x', oracleCard: { name: 'Nope' } } },
+  ] });
+  assert.equal(a.name, 'cloud standard');
+  assert.deepEqual(a.cards.map((c) => [c.n, c.name, c.sid]), [[3, 'Item Shopkeep', 'bd2db3f5-fd0d-4817-af90-6bea1f07e16b'], [13, 'Plains', '09ac862f-0a51-44dd-b86f-9412b8218b13']]);
+  const m = parseMoxfield({ name: 'x', format: 'standard', boards: { mainboard: { cards: { a: { quantity: 4, card: { name: 'Opt', scryfall_id: '11111111-2222-3333-4444-555555555555' } } } } } });
+  assert.equal(m.cards[0].sid, '11111111-2222-3333-4444-555555555555');
+});

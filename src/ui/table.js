@@ -75,6 +75,9 @@ export const RUNE_RING = `<svg viewBox="0 0 200 200" fill="none" stroke="#f7dc8f
     }).join('')}
   </g></svg>`;
 
+// Sin cámara no hay círculo: la mesa ocupa casi todo el ancho y tus casillas van a la derecha.
+const VIRTUAL_LAYOUT = { bl: 0, br: 79, sx: 91, sy: 50, sh: 62, zx: 89, zy: 46, zh: 70, tilt: 0 };
+
 export function mountTable(root, session, { onExit, calibrate = false, onCalibrated, intro: showIntro = true, voice = null, media = null, virtual = null } = {}) {
   const ui = {
     settings: loadSettings(),
@@ -135,7 +138,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
   // En pantalla partida, tu mesa ocupa media pantalla: tiene su propia distribución.
   const layoutKey = () => (split && split.isSplit() ? 'layoutSplit' : 'layout');
   const perspKey = () => (split && split.isSplit() ? 'perspSplit' : 'persp');
-  const layout = () => ({ ...LAYOUT_DEFAULTS, ...(layoutKey() === 'layoutSplit' ? SPLIT_LAYOUT : {}), tilt: ui.settings.tilt, ...(ui.settings[layoutKey()] || {}) });
+  const layout = () => (virtual ? VIRTUAL_LAYOUT : { ...LAYOUT_DEFAULTS, ...(layoutKey() === 'layoutSplit' ? SPLIT_LAYOUT : {}), tilt: ui.settings.tilt, ...(ui.settings[layoutKey()] || {}) });
   applyLayout(mid, layout());
   clear(root).append(screen);
   // el tope de tamaño de las cartas sigue al tamaño de la mesa en pantalla
@@ -238,8 +241,22 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
   const translator = createTranslator(screen, video);
   // decoración viva en la mesa: se coloca sola con las cartas que ve la cámara
   // jugar sin cámara: tu mazo virtual (mano y biblioteca en pantalla)
-  const vdeck = virtual ? createVirtualDeck({ session, cards: virtual.cards, commander: virtual.commander || null, onPlay: (c) => playRecognized(c) }) : null;
-  if (vdeck) { screen.classList.add('virtual'); mid.append(vdeck.el); }
+  const vdeck = virtual ? createVirtualDeck({
+    session, cards: virtual.cards, commander: virtual.commander || null,
+    onPlay: (c) => playRecognized(c),
+    canPlay: (c) => { try { const pl = player(S(), me()); return canPlayNow(c) && !(c.isLand && pl.landsPlayed >= (pl.landLimit || 1)); } catch { return false; } },
+    onCount: (n) => { const el = myZones.querySelector('[data-zone="library"] .n'); if (el) el.textContent = n; },
+  }) : null;
+  if (vdeck) {
+    screen.classList.add('virtual');
+    // En pantallas altas la mano tiene su franja (la mesa se encoge un poco); en el móvil
+    // en horizontal va encima de la parte de abajo de la mesa y se pliega para verla.
+    screen.insertBefore(vdeck.el, hud);
+    const hudH = () => screen.style.setProperty('--hud-h', hud.offsetHeight + 'px');
+    if (typeof ResizeObserver === 'function') new ResizeObserver(hudH).observe(hud);
+    requestAnimationFrame(hudH);
+    vdeck.onResize = () => requestAnimationFrame(() => updateCardCap(mid));
+  }
   const decor = createDiorama(screen, video, { summonRect: () => summon.getBoundingClientRect(), zoom: () => 1 });
   function drawOutline(o) {
     if (!o) { outline.classList.remove('show'); return; }
@@ -899,6 +916,8 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
 
   // ------------------------------------------------------------- render
   function render(s) {
+    // Sin cámara: la mano se aparta sola mientras eliges objetivos o combates (para ver la mesa)
+    if (vdeck) vdeck.autoHide(!!ui.targeting || (s.step === 'attack' && activePlayer(s).id === me()) || (s.step === 'block' && activePlayer(s).id !== me()));
     // Posición de cada carta antes de redibujar (para animar las que mueren o se van).
     ui.rects ||= new Map();
     for (const [uid, el] of ui.els) if (el.isConnected) { const r = el.getBoundingClientRect(); if (r.width) ui.rects.set(uid, r); }
@@ -1296,7 +1315,9 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
     const topExile = p.exile[p.exile.length - 1];
     parts.zones.className = 'zones' + (s.mode === 'commander' ? ' four' : '');
     clear(parts.zones).append(
-      zone('library', 'Mazo', h('div', { class: 'card-back' }), p.isBot ? p.library.length : null, () => toast('Biblioteca: el mazo, boca abajo. Se roba de aquí.')),
+      side === 'me' && vdeck
+        ? zone('library', 'Mazo', h('div', { class: 'card-back' }), vdeck.library.length, () => vdeck.libraryMenu())
+        : zone('library', 'Mazo', h('div', { class: 'card-back' }), p.isBot ? p.library.length : null, () => toast('Biblioteca: el mazo, boca abajo. Se roba de aquí.')),
       zone('graveyard', 'Cementerio', topGrave ? cardFace(topGrave) : null, p.graveyard.length, () => showZone(p, 'graveyard')),
       zone('exile' + (p.id === me() && p.exile.some((c) => c.playable) ? ' playable' : ''), 'Exilio', topExile ? cardFace(topExile) : null, p.exile.length || null, () => showZone(p, 'exile')),
       s.mode === 'commander' ? zone('command', 'Mando', commandZone(p), null, () => commandAction(p)) : null,

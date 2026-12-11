@@ -20,6 +20,7 @@ import { manaColor } from './ui/dom.js';
 import { startMusic, musicOn, setMusic, setMusicTrack } from './ui/music.js';
 import { openLibrary, onLibrarySave, virtualDeckOf, savedDecks } from './ui/library.js';
 import { PLAYMATS, setCustomPlaymat } from './ui/playmat.js';
+import { featureGuide } from './ui/guide.js';
 import { setPref } from './settings.js';
 import { accountsEnabled, initAccount, currentUser, onAccountChange, pushLibrary, rankedStart, rankedReport, rankedMatch, queueJoin, queueTake, queueLeave, refreshProfile } from './account.js';
 import { openAccount, syncLibrary } from './ui/account.js';
@@ -227,7 +228,7 @@ function menu() {
     mcard('hat', 'Aprendiz', 'Criatura — Hechicero', 'Tutorial guiado contra un golem.', ['#3fbf6e', '#14532d', '#a7f3c0'], startTutorialGame),
     mcard('swords', 'Duelo', 'Conjuro — Combate', '1 contra 1 · 20 vidas.', ['#e04848', '#6b1414', '#ffb3a3'], () => modeMenu('1v1')),
     mcard('crown', 'Commander', 'Leyenda — Multijugador', 'Hasta 4 jugadores · 40 vidas.', ['#a46bff', '#3b1a78', '#dcc8ff'], () => modeMenu('commander')),
-    mcard('book', 'Grimorio', 'Encantamiento — Saber', 'Reglas, palabras clave y mazos.', ['#4a8dff', '#163a7a', '#bcd6ff'], () => rulesScreen()),
+    mcard('book', 'Grimorio', 'Encantamiento — Saber', 'Reglas, funciones de la app y mazos.', ['#4a8dff', '#163a7a', '#bcd6ff'], () => rulesScreen()),
   ];
   cards.forEach((t, i) => { t.style.setProperty('--i', i - 2); t.style.setProperty('--a', Math.abs(i - 2)); });
   // partículas del holograma y luciérnagas
@@ -744,12 +745,17 @@ function share(code) {
 // -------------------------------------------------------------- reglas
 function rulesScreen(tab = 'rules') {
   const tabs = h('div', { class: 'book-tabs' },
+    h('button', { class: 'sigil-opt' + (tab === 'guide' ? ' on' : ''), onClick: () => rulesScreen('guide') }, '✨ Funciones de la app'),
     h('button', { class: 'sigil-opt' + (tab === 'rules' ? ' on' : ''), onClick: () => rulesScreen('rules') }, 'Reglas'),
     h('button', { class: 'sigil-opt' + (tab === 'all' ? ' on' : ''), onClick: () => rulesScreen('all') }, icon('cards'), 'Todas las cartas'),
     COLORS.map((c) => h('button', { class: 'sigil-opt' + (tab === c ? ' on' : ''), onClick: () => rulesScreen(c) },
       h('span', { class: 'pip', style: { background: manaColor(c), fontSize: '16px' } }), BOT_DECKS[c].label)));
   let body;
-  if (tab === 'rules') {
+  if (tab === 'guide') {
+    body = h('div', { class: 'rules-book parchment' },
+      h('p', { class: 'muted' }, 'Todo lo que puede hacer la app y cómo se usa. Toca cada apartado para abrirlo.'),
+      featureGuide());
+  } else if (tab === 'rules') {
     body = h('div', { class: 'rules-book parchment' },
       RULES.map(([t, d]) => [h('h3', {}, t.replace(/^\S+\s/, '')), h('p', {}, d)]),
       h('h3', {}, 'Palabras clave'),

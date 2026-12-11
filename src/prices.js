@@ -152,3 +152,17 @@ export async function getSets() {
     return new Map(sets);
   } catch { return new Map(); }
 }
+
+/** Ids de Scryfall de ediciones concretas: [{ set, cn }] → Map «set/cn» → id. Sin conexión, lo que haya. */
+export async function printIdsBySetNumber(list) {
+  const out = new Map();
+  const want = [...new Map(list.filter((x) => x.set && x.cn).map((x) => [x.set + '/' + x.cn, x])).values()];
+  for (let i = 0; i < want.length; i += 75) {
+    const chunk = want.slice(i, i + 75);
+    try {
+      const r = await call('/cards/collection', { method: 'POST', body: JSON.stringify({ identifiers: chunk.map((x) => ({ set: x.set, collector_number: x.cn })) }) });
+      for (const c of r.data || []) out.set(c.set + '/' + c.collector_number, c.id);
+    } catch { break; }
+  }
+  return out;
+}

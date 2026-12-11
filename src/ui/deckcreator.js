@@ -18,6 +18,7 @@ import { loadCombos } from '../combos.js';
 import { freePool } from '../decklist.js';
 import { pref, setPref } from '../settings.js';
 import { reviewDeck, reviewEnabled } from '../deckreview.js';
+import { tipOnce } from './guide.js';
 
 const COLOR_ES = { W: 'blanco', U: 'azul', B: 'negro', R: 'rojo', G: 'verde' };
 const COLOR_NAME = { W: 'Blanco', U: 'Azul', B: 'Negro', R: 'Rojo', G: 'Verde' };
@@ -82,6 +83,12 @@ function listSheet(title, items, extra = null) {
 
 export function creatorView() {
   editingDeck = null;
+  tipOnce('creator', '🧙 Creador de mazos', [
+    'Arma mazos SOLO con las cartas de tu colección (escanéalas antes en «Mi colección»).',
+    'Elige modo, colores y estilo, o pregúntale al asistente con tus palabras.',
+    'Busca cartas que se ayudan entre sí (sinergias) y combos conocidos, y te explica por qué elige cada una.',
+    'No cuenta las cartas que ya usas en otros mazos guardados (puedes cambiarlo con el interruptor).',
+  ]);
   const box = h('div', { class: 'deck-view parchment dc-view' });
   if (!mode || !MODES[mode]) {
     // 1. ¿para qué modo de juego?

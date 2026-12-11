@@ -6,6 +6,8 @@ import { pref, setPref, resetPrefs } from '../settings.js';
 import { soundOn, setSound, sfx } from './sfx.js';
 import { musicOn, setMusic, musicVolume, setMusicVolume } from './music.js';
 import { LANGS, resolveLang } from '../translate.js';
+import { PLAYMATS, customPlaymat } from './playmat.js';
+import { resetTips } from './guide.js';
 
 export const TABS = {
   game: '🎲 Partida',
@@ -71,20 +73,28 @@ export function openSettings({ tab = 'sound', gameExtra = null, tableTab = null,
       slider('Tamaño del texto y los botones', pref('uiScale'), 0.9, 1.3, 0.05, (v) => setPref('uiScale', v)),
       toggle('📳 Vibración', pref('vibration'), (v) => setPref('vibration', v)),
       toggle('Reducir animaciones', pref('reduceMotion'), (v) => setPref('reduceMotion', v)),
-      h('div', { class: 'field-label' }, 'Traductor de cartas'),
+      h('div', { class: 'field-label' }, 'Realidad aumentada'),
       h('label', { class: 'slider' }, h('span', {}, '🌿 Decoración viva en la mesa'),
         h('select', { class: 'field-input', onChange: (e) => setPref('decor', Number(e.target.value)) },
           [[0, 'Apagada'], [1, 'Discreta'], [2, 'Normal'], [3, 'Mucha']].map(([v, l]) => h('option', { value: v, selected: Number(pref('decor')) === v }, l)))),
       pref('decor') ? h('p', { class: 'muted small' }, 'Plantas, setas, bichos o una fuente que crecen en los huecos libres de tu mesa, a tamaño real. Se colocan solas en cuanto la cámara ve una carta, y cada partida cambian.') : null,
       pref('decor') ? toggle('✋ Que reaccione a tu mano (la primera vez descarga unos 20 MB)', pref('decorHands') !== false, (v) => setPref('decorHands', v)) : null,
+      h('div', { class: 'field-label' }, 'Traductor de cartas'),
       toggle('🌐 Traducir en la cámara el texto de la carta que enseñas', pref('translate'), (v) => setPref('translate', v)),
       pref('translate') ? h('label', { class: 'slider' }, h('span', {}, 'Idioma'),
         h('select', { class: 'field-input', onChange: (e) => setPref('translateLang', e.target.value) },
           Object.entries(LANGS).map(([k, l]) => h('option', { value: k, selected: pref('translateLang') === k }, k === 'auto' ? `${l} (${LANGS[resolveLang('auto')]})` : l)))) : null,
       h('p', { class: 'muted set-note' }, 'Tapa el nombre, el tipo y el texto de la carta reconocida con su traducción oficial. El español y el inglés funcionan sin conexión; los demás idiomas necesitan internet la primera vez.'),
+      h('div', { class: 'field-label' }, 'Jugar sin cámara'),
+      h('label', { class: 'slider' }, h('span', {}, '🎴 Tapete'),
+        h('select', { class: 'field-input', onChange: (e) => setPref('playmat', e.target.value) },
+          PLAYMATS.filter(([id]) => id !== 'custom' || customPlaymat()).map(([id, label]) => h('option', { value: id, selected: (pref('playmat') || 'bosque') === id }, label)))),
+      h('p', { class: 'muted set-note' }, 'Para poner una foto tuya: Duelo → Contra un golem → elige un mazo → «Mi foto».'),
     ],
     table: () => (tableTab ? tableTab(() => close()) : [h('p', { class: 'muted' }, 'Abre una partida para ajustar la mesa.')]),
     general: () => [
+      h('p', { class: 'set-note' }, '¿Quieres volver a ver las explicaciones que salen la primera vez que usas algo?'),
+      h('div', { class: 'actions' }, h('button', { class: 'act', onClick: () => { resetTips(); toast('Las explicaciones volverán a salir.', 'info'); } }, 'Volver a ver las explicaciones')),
       h('p', { class: 'set-note' }, 'Vuelve a dejarlo todo como venía de fábrica.'),
       h('div', { class: 'actions' },
         h('button', { class: 'act', onClick: () => {

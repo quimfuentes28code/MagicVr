@@ -11,16 +11,17 @@ Web app para móvil: abres la app, eliges modo (tutorial, 1 contra 1 o Commander
 
 ## Qué incluye
 
-- **Aspecto de app/juego**: horizontal, pantalla completa, tema de fantasía (pergamino, oro, runas), menú con cartas de tarot, cajones de pergamino en vez de ventanas.
-- **Cámara como interfaz**: reconocimiento continuo (OCR con Tesseract, incluido en la app, sin depender de internet) del nombre de la carta dentro del círculo; empareja con tolerancia a errores contra cartas conocidas (inglés o español) y, si no la conoce, la busca en Scryfall. No repite una carta mientras siga en el círculo.
-- **Todas las cartas de Magic dentro de la app**: unas 35.000 cartas distintas (30.000+ con nombre, tipo y texto en español), generadas de los datos oficiales de Scryfall en `public/carddb.json` (~22 MB, se genera en cada compilación). La cámara reconoce cualquiera de ellas sin internet; las imágenes se descargan la primera vez y quedan guardadas. En **Grimorio → Todas las cartas** se puede buscar cualquier carta.
-- **5 mazos con cartas oficiales para los golems** (300 cartas, 60 por mazo) descargadas de Scryfall con su imagen oficial en español, texto y datos: Furia del Bosque (verde), Horda Ardiente (rojo), Alas del Alba (blanco), Cripta Nocturna (negro) y Mareas Arcanas (azul). Se ven en **Grimorio → pestaña de cada mazo**. Los golems juegan con ellos.
-- **Habilidades automáticas**: la app lee el texto oficial de cada carta y aplica sola daño («hace 3 de daño a cualquier objetivo»), destruir, +X/+X y −X/−X, devolver a la mano, robar, ganar/perder vidas, drenar, fichas de criatura, contadores +1/+1 y recuperar del cementerio. Si la carta pide un objetivo, te pide que toques la criatura o elijas el jugador. Lo que no reconoce se aplica a mano.
-- **Grimorio**: búsqueda manual como plan B.
-- **Motor de reglas simplificado**: una tierra por turno, maná por colores (gira tus tierras solo), mareo de invocación, fases, ataques/bloqueos, daño de combate con vuela, alcance, prisa, vigilancia, arrollar, toque mortal y vínculo vital. Si haces algo ilegal te explica por qué.
-- **Tutorial** de 17 lecciones sobre una partida real.
-- **Golems (bots)** con 4 mazos; **Commander** con zona de mando, impuesto y daño de comandante; **partidas online** con código de 5 letras (WebRTC/PeerJS).
-- **APK de Android** (Capacitor): pantalla completa inmersiva, horizontal, pantalla siempre encendida.
+**Web:** https://quimfuentes28code.github.io/MagicVr/ · **Android:** APK en GitHub Actions (ver abajo) · **iPhone:** la web instalada en la pantalla de inicio.
+
+- **Cámara como interfaz**: pon una carta en el círculo de invocación y se reconoce **por la imagen** (con la edición exacta), también con la cámara en ángulo, cartas giradas o con funda.
+- **Todas las cartas de Magic** (unas 35.000, con texto en español cuando existe) dentro de la app.
+- **Reglas de Magic de verdad**: pila, combate completo, multijugador, Commander, planeswalkers y cientos de habilidades aplicadas solas; lo que no se aplica solo se explica en español.
+- **Modos**: tutorial (Aprendiz), Duelo y Commander contra golems (bots, 3 dificultades) u online con amigos (código de sala, pantalla partida con la cámara del rival, voz de Discord), y **partidas clasificatorias** con cuenta.
+- **Jugar sin cámara**: con un mazo guardado, la mano en pantalla (abajo, plegable) y tapetes.
+- **Biblioteca**: colección y mazos escaneando cartas (también **en vertical**), precios de Cardmarket, filtros, estadísticas, álbum por ediciones, lo que le falta a un mazo, probar manos e **importar mazos desde un enlace** (Moxfield, Archidekt, MTGGoldfish, TappedOut, Deckstats, MTGTop8, AetherHub, Scryfall) o una lista.
+- **Creador de mazos** con tus cartas: sinergias, combos conocidos y revisión con IA gratuita.
+- **Realidad aumentada**: traductor de cartas sobre la cámara y **decoración viva** (plantas, bichos, fuente) que se coloca sola sobre tu mesa y reacciona a tu dedo.
+- **Grimorio**: reglas, palabras clave, buscador de cartas y la guía **✨ Funciones de la app**.
 
 ## Probarlo
 
@@ -48,6 +49,10 @@ El APK es solo para Android. En iPhone se usa la versión web instalada: abre la
 
 El workflow `.github/workflows/pages.yml` publica la app cada vez que se hace push a `main`. Hay que activarlo una vez en **Settings → Pages → Source: GitHub Actions**. La URL quedará como `https://<usuario>.github.io/MagicVr/`.
 
+### Funciones del servidor (Supabase)
+
+Importar mazos por enlace desde la web (`deck-import`) y la revisión de mazos con IA (`deck-review`) son funciones de Supabase. El workflow **Funciones de Supabase** las despliega solo al cambiar en `main`; sólo hay que añadir una vez el secreto **`SUPABASE_ACCESS_TOKEN`** en *Settings → Secrets and variables → Actions* (se crea en supabase.com → Account → Access Tokens). La revisión con IA además necesita las claves gratuitas de las IA como secretos de Supabase y `DECK_REVIEW_ENABLED = true` en `src/config.js`.
+
 ### Servidor de emparejamiento propio (opcional)
 
 Por defecto las salas usan el servidor público de PeerJS. Para usar uno propio (`npx peerjs --port 9000`), compila con:
@@ -70,11 +75,15 @@ src/native.js   pantalla completa, orientación, vibración
 android/        proyecto Android (Capacitor)
 ```
 
-## Limitaciones conocidas / siguientes pasos
+## Limitaciones conocidas
 
-- No es "AR" con detección de superficies: el tapete se superpone a la cámara y se ajusta a mano. Siguiente paso: WebXR (Android) o app nativa (ARKit/ARCore) para anclar el tapete a la mesa real.
-- Se automatizan las habilidades más comunes (ver arriba); las más complejas (auras, habilidades activadas, contrahechizos…) se aplican a mano. *Dañar primero* se simplifica.
-- El reconocimiento lee el nombre: necesita buena luz y que la carta ocupe bien el círculo. Mejora futura: reconocer por la ilustración.
-- Online: el anfitrión guarda la partida; si se cierra su app, la partida termina.
+- Las habilidades más comunes se aplican solas; las más raras se muestran en español para aplicarlas a mano.
+- Online: el anfitrión guarda la partida; si se cierra su app, la partida termina (hay reconexión automática).
+- Importar por enlace en la web necesita la función `deck-import` de Supabase (se despliega sola con el secreto `SUPABASE_ACCESS_TOKEN`); en el APK funciona siempre.
+- En iPhone se usa la web instalada en la pantalla de inicio (no hay app nativa de iOS).
 
 Proyecto de fans no oficial, sin relación con Wizards of the Coast. Imágenes y datos de cartas cortesía de [Scryfall](https://scryfall.com).
+
+## Actualizaciones
+
+El registro de todo lo que se ha ido añadiendo está en **[CHANGELOG.md](CHANGELOG.md)** (de lo más nuevo a lo más antiguo).

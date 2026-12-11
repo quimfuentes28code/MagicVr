@@ -14,6 +14,8 @@ import { pref, onPrefs } from '../settings.js';
 import { TablePose, project, worldToCam, pixelRay } from '../arpose.js';
 import { fitScale, videoToScreen } from '../camera.js';
 import { loadHands, detectHands, HAND_BONES, PALM } from '../hands.js';
+import { tipSeen, markSeen } from './guide.js';
+import { toast } from './dom.js';
 
 const POSE_KEY = 'mtgvr-ar-pose';
 
@@ -38,6 +40,26 @@ export function createDiorama(screen, video, { summonRect = () => null, zoom = (
   let hands = [], handDet = null, lastHands = 0;
   const touch = { on: false, x: 0, y: 0, t: 0 };
 
+  // ---- si mueves el móvil, la mesa ya no está donde la vimos: la decoración se
+  // desvanece hasta volver a ver una carta (y no se queda flotando en otro sitio)
+  const ORIENT_KEY = 'mtgvr-ar-orient';
+  let orient = null; // { b, g } inclinación actual del móvil
+  let anchorOrient = null; // la del momento en que se vio la última carta
+  let drift = false;
+  try { anchorOrient = JSON.parse(localStorage.getItem(ORIENT_KEY) || 'null'); } catch { /* */ }
+  const onOrient = (e) => {
+    if (e.beta == null) return;
+    orient = { b: e.beta, g: e.gamma };
+    if (anchorOrient && Math.max(Math.abs(orient.b - anchorOrient.b), Math.abs(orient.g - anchorOrient.g)) > 4) drift = true;
+  };
+  const onMotion = (e) => {
+    const r = e.rotationRate; if (!r) return;
+    if (Math.hypot(r.alpha || 0, r.beta || 0, r.gamma || 0) > 25) drift = true; // giro brusco (grados/s)
+  };
+  window.addEventListener('deviceorientation', onOrient);
+  window.addEventListener('devicemotion', onMotion);
+  let fade = 1;
+
   function frameNow() { const f = frameOf(video); if (f && pose) pose.setFrame(f.visW, f.visH, zoom()); return f; }
 
   function ensurePose() {
@@ -57,17 +79,28 @@ export function createDiorama(screen, video, { summonRect = () => null, zoom = (
     const f = frameNow(); if (!f) return;
     ensurePose();
     const quad = o.pts.map((p) => [(p.x - 0.5) * f.visW, (p.y - 0.5) * f.visH]);
+    // la mesa se acaba de ver: lo que se haya movido el móvil ya no importa
+    drift = false;
+    if (orient) { anchorOrient = orient; try { localStorage.setItem(ORIENT_KEY, JSON.stringify(orient)); } catch { /* */ } }
     if (pose.observe(quad)) { savePose(); start(); engine && engine.replaceSoon(); }
   }
 
+  let handTried = false;
   async function start() {
     if (!alive || !level()) return;
     if (!engine) {
-      if (!loadingEngine) loadingEngine = import('three').then((T) => { engine = makeEngine(T); engine.setLevel(level()); }).catch((e) => { console.warn('Decoración no disponible:', e); });
+      if (!loadingEngine) loadingEngine = import('three').then((T) => {
+        engine = makeEngine(T); engine.setLevel(level());
+        // la primera vez, un aviso corto de qué es (sin interrumpir la partida)
+        if (!tipSeen('decor')) { markSeen('decor'); setTimeout(() => toast('🌿 Decoración viva: crece sobre tu mesa y reacciona si la tocas con el dedo. Se cambia o se quita en Ajustes → Pantalla.', 'info', 7000), 1500); }
+      }).catch((e) => { console.warn('Decoración no disponible:', e); });
       await loadingEngine;
       if (!engine) return;
     }
-    if (pref('decorHands') !== false && !handDet) loadHands().then((d) => { handDet = d; });
+    // el detector de manos pesa ~20 MB: no se descarga con «ahorro de datos» ni con conexión lenta
+    const conn = navigator.connection || {};
+    const slow = conn.saveData || /(^|-)2g|3g/.test(conn.effectiveType || '');
+    if (pref('decorHands') !== false && !handDet && !slow && !handTried) { handTried = true; loadHands().then((d) => { handDet = d; }).catch(() => {}); }
     if (!raf) raf = requestAnimationFrame(loop);
   }
 
@@ -88,6 +121,10 @@ export function createDiorama(screen, video, { summonRect = () => null, zoom = (
     if (now - lastFrame < 31) { raf = requestAnimationFrame(loop); return; }
     const dt = Math.min(0.05, (now - lastFrame) / 1000); lastFrame = now;
     canvas.hidden = false;
+    // se desvanece si el móvil se ha movido desde la última carta vista
+    fade += ((drift ? 0 : 1) - fade) * Math.min(1, dt * 6);
+    canvas.style.opacity = fade.toFixed(2);
+    if (fade < 0.02) { raf = requestAnimationFrame(loop); return; }
     const f = frameNow();
     const v = video.getBoundingClientRect(), sr = screen.getBoundingClientRect();
     // el lienzo ocupa exactamente lo que ocupa el vídeo
@@ -146,12 +183,14 @@ export function createDiorama(screen, video, { summonRect = () => null, zoom = (
     if (pose && pose.world) start();
   });
   // si el móvil ya estaba colocado en otra partida, se usa lo guardado hasta ver una carta
+  // (si el móvil está inclinado distinto que entonces, «drift» la deja oculta hasta ver una carta)
   if (level()) { ensurePose(); if (pose.world) setTimeout(start, 1500); }
 
   return {
     observe,
     destroy() {
       alive = false; cancelAnimationFrame(raf); offPrefs(); canvas.remove();
+      window.removeEventListener('deviceorientation', onOrient); window.removeEventListener('devicemotion', onMotion);
       for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) screen.removeEventListener(ev, onPointer, { capture: true });
       engine && engine.dispose();
     },

@@ -24,6 +24,19 @@ async function getDirect(url, type) {
     return type === 'json' ? await r.json() : await r.text();
   } finally { clearTimeout(t); }
 }
+// Último recurso si el servidor propio aún no está desplegado: intermediarios públicos
+// gratuitos (sólo ven el enlace público del mazo). Pueden fallar o desaparecer.
+const PUBLIC_PROXIES = [
+  (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+  (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`,
+  (u) => `https://corsproxy.io/?url=${encodeURIComponent(u)}`,
+];
+async function viaPublic(url, type) {
+  for (const p of PUBLIC_PROXIES) {
+    try { const d = await getDirect(p(url), type); if (d != null) return d; } catch { /* siguiente */ }
+  }
+  return null;
+}
 async function viaServer(link) {
   if (!SUPABASE_URL || !SUPABASE_KEY) return null;
   const r = await fetch(`${SUPABASE_URL}/functions/v1/deck-import`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY }, body: JSON.stringify({ url: link }) });
@@ -45,5 +58,12 @@ export async function deckFromUrl(link) {
     }
   }
   try { const deck = await viaServer(link); if (deck && deck.cards && deck.cards.length) return { ...deck, site: src.site }; } catch { /* */ }
+  for (const s of src.urls) {
+    try {
+      const data = await viaPublic(s.url, s.type);
+      const deck = data != null ? parseSource(s.parse, data) : null;
+      if (deck) return { ...deck, site: src.site };
+    } catch { /* */ }
+  }
   throw new Error(`${src.site} no deja leer el mazo desde la app ahora mismo. Abre el enlace, usa «Exportar» → texto, cópialo y pégalo abajo.`);
 }

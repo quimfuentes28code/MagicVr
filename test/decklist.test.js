@@ -14,7 +14,8 @@ Fire // Ice
 // comentario
 Sideboard
 2 Duress`);
-  assert.deepEqual(rows, [
+  assert.equal(rows[0].set, 'cm2'); assert.equal(rows[0].cn, '10');
+  assert.deepEqual(rows.map(({ n, name, cmd }) => ({ n, name, cmd })), [
     { n: 1, name: "Atraxa, Praetors' Voice", cmd: true },
     { n: 4, name: 'Lightning Bolt', cmd: false },
     { n: 1, name: 'Sol Ring', cmd: false },
@@ -22,6 +23,19 @@ Sideboard
     { n: 20, name: 'Mountain', cmd: false },
   ]);
   assert.deepEqual(parseDeckList('1 Krenko, Mob Boss *CMDR*'), [{ n: 1, name: 'Krenko, Mob Boss', cmd: true }]);
+});
+
+test('banquillo tras línea en blanco (MTGO) y categorías separadas', () => {
+  const mtgo = Array.from({ length: 15 }, (_, i) => `4 Carta ${i}`).join('\n') + '\n\n2 Duress\n3 Negate';
+  const r = parseDeckList(mtgo);
+  assert.equal(r.reduce((a, c) => a + c.n, 0), 60);
+  assert.ok(!r.some((c) => c.name === 'Duress'));
+  // categorías separadas por líneas en blanco (p. ej. exportado con cabeceras): todo cuenta
+  const cats = 'Creatures (8)\n4 Grizzly Bears\n4 Llanowar Elves\n\nSpells (4)\n4 Giant Growth\n\nLands (20)\n20 Forest';
+  assert.equal(parseDeckList(cats).reduce((a, c) => a + c.n, 0), 32);
+  // el mazo del vídeo (Archidekt), pegado tal cual
+  const cloud = parseDeckList('1 Barret Wallace\n2 Cloudbound Moogle\n13 Plains\n8 Mountain\n1 The Crystal\'s Chosen');
+  assert.deepEqual(cloud.map((c) => c.n), [1, 2, 13, 8, 1]);
 });
 
 test('lo que falta: copias que no tienes, sin contar las básicas', () => {

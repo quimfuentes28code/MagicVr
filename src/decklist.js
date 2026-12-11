@@ -1,3 +1,4 @@
+import { parseText } from '../supabase/functions/deck-import/logic.js';
 // Funciones puras de la biblioteca (sin pantalla): listas de mazo, lo que falta
 // y la biblioteca de juego para probar manos. Las usa src/ui/libextra.js y los tests.
 
@@ -32,23 +33,7 @@ export function libraryOf(deck) {
 
 /** Lee una lista de mazo: «4 Lightning Bolt», «1x Sol Ring (CMM) 410», «Commander», «Sideboard»… */
 export function parseDeckList(text) {
-  const out = [];
-  let section = 'main';
-  for (let raw of String(text || '').split(/\r?\n/)) {
-    raw = raw.trim();
-    if (!raw || raw.startsWith('//') || raw.startsWith('#')) continue;
-    const head = raw.toLowerCase().replace(/[:\s]+$/, '');
-    if (/^(deck|mazo|main|mainboard|principal)$/.test(head)) { section = 'main'; continue; }
-    if (/^(commander|comandante)$/.test(head)) { section = 'cmd'; continue; }
-    if (/^(sideboard|banquillo|maybeboard|companion|compañero)$/.test(head)) { section = 'side'; continue; }
-    const m = /^(\d+)\s*x?\s+(.+)$/i.exec(raw) || /^()(.+)$/.exec(raw);
-    let name = m[2].trim();
-    const isCmd = /\*cmdr\*/i.test(name) || section === 'cmd';
-    name = name.replace(/\*cmdr\*/ig, '').replace(/\s+\*[^*]+\*$/, '').replace(/\s+\([A-Z0-9]{2,6}\)(\s+\S+)?$/i, '').replace(/\s+#\S+$/, '').trim();
-    if (section === 'side' || !name) continue;
-    out.push({ n: Math.max(1, Math.min(99, Number(m[1]) || 1)), name, cmd: isCmd });
-  }
-  return out;
+  return parseText(text);
 }
 
 

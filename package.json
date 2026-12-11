@@ -7,8 +7,8 @@
     "build": "vite build",
     "preview": "vite preview --host",
     "test": "node --test test/*.test.js",
-    "predev": "node scripts/copy-ocr.mjs && node scripts/build-carddb.mjs",
-    "prebuild": "node scripts/copy-ocr.mjs && node scripts/build-carddb.mjs",
+    "predev": "node scripts/copy-ocr.mjs && node scripts/build-carddb.mjs && node scripts/build-combos.mjs",
+    "prebuild": "node scripts/copy-ocr.mjs && node scripts/build-carddb.mjs && node scripts/build-combos.mjs",
     "carddb": "node scripts/build-carddb.mjs"
   },
   "repository": {

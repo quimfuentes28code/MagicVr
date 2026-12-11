@@ -12,7 +12,8 @@ import { displayName } from '../engine/game.js';
 import { cardByOracle } from '../carddb.js';
 import { sfx } from './sfx.js';
 import { buzz } from '../native.js';
-import { creatorView, openBuilder } from './deckcreator.js';
+import { creatorView, openBuilder, reviewSavedDeck } from './deckcreator.js';
+import { reviewEnabled } from '../deckreview.js';
 import { priceWithLink, valueLine } from './price.js';
 import { createTranslator, translatorControls } from './translator.js';
 import { getPrice, getPrices, printIdOf, mainPrice, euros, PRICE_NOTE } from '../prices.js';
@@ -224,6 +225,7 @@ function deckScreen(id) {
       h('button', { class: 'gem small', onClick: () => scanScreen({ deckId: deck.id }) }, icon('eye'), 'Escanear cartas'),
       h('button', { class: 'gem small bronze', onClick: () => openPicker((card) => { const k = addTo(deck.cards, card); syncCollection(deck, k); save(); toast(`${displayName(card)} añadida.`); deckScreen(id); }, { title: 'Añadir al mazo', confirmLabel: 'Añadir al mazo', showLands: true, price: true }) }, icon('grimoire'), 'Añadir buscando'),
       h('button', { class: 'gem small bronze', onClick: () => openBuilder(deck.id) }, '🧙 Creador'),
+      reviewEnabled() && n >= 10 ? h('button', { class: 'gem small bronze', onClick: () => reviewSavedDeck(deck.id) }, '🧠 Revisión IA') : null,
       h('button', { class: 'gem small bronze', onClick: () => deckOptions(deck) }, icon('gear'), 'Opciones'),
       n ? sizeControl() : null),
     cmd ? [h('h3', { class: 'lib-group' }, 'Comandante'), h('div', { class: 'deck-grid' }, cardTile(cmd, () => entrySheet(deck, deck.commander, deckOrder), h('span', { class: 'lib-crown' }, icon('crown'))))] : null,

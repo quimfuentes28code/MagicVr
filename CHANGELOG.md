@@ -25,6 +25,7 @@ Cada entrada resume lo que cambia para quien juega; el detalle técnico está en
 - Ventana de **✨ Novedades** al abrir la app tras una actualización.
 
 ### Decoración viva
+- Si mueves el móvil, la decoración se desvanece hasta volver a ver una carta, en vez de quedarse flotando en otro sitio.
 - El detector de la mano (unos 20 MB) no se descarga con «ahorro de datos» ni con conexión lenta.
 
 ### Importar mazos

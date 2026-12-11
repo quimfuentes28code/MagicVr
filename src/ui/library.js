@@ -10,6 +10,7 @@ import { startCamera, stopCamera, cameraSupported, cameraErrorText } from '../ca
 import { CardWatcher, preloadVision } from '../vision.js';
 import { displayName } from '../engine/game.js';
 import { cardByOracle } from '../carddb.js';
+import { lockOrientation, isPortrait } from '../orientation.js';
 import { sfx } from './sfx.js';
 import { buzz } from '../native.js';
 import { creatorView, openBuilder, reviewSavedDeck } from './deckcreator.js';
@@ -227,6 +228,7 @@ function deckScreen(id) {
     n ? h('div', { class: 'lib-value' }, valueLine(Object.values(deck.cards), 'El mazo vale')) : null,
     h('div', { class: 'lib-actions' },
       h('button', { class: 'gem small', onClick: () => scanScreen({ deckId: deck.id }) }, icon('eye'), 'Escanear cartas'),
+      h('button', { class: 'gem small bronze', title: 'Escanear con el móvil en vertical', onClick: () => scanScreen({ deckId: deck.id, portrait: true }) }, '📱 En vertical'),
       h('button', { class: 'gem small bronze', onClick: () => openPicker((card) => { const k = addTo(deck.cards, card); syncCollection(deck, k); save(); toast(`${displayName(card)} añadida.`); deckScreen(id); }, { title: 'Añadir al mazo', confirmLabel: 'Añadir al mazo', showLands: true, price: true }) }, icon('grimoire'), 'Añadir buscando'),
       h('button', { class: 'gem small bronze', onClick: () => openBuilder(deck.id) }, '🧙 Creador'),
       reviewEnabled() && n >= 10 ? h('button', { class: 'gem small bronze', onClick: () => reviewSavedDeck(deck.id) }, '🧠 Revisión IA') : null,
@@ -406,6 +408,7 @@ function collectionView() {
       h('input', { class: 'field-input lib-search', type: 'search', placeholder: 'Buscar en tu colección…', onInput: (ev) => { f.q = ev.target.value; paint(); } })),
     h('div', { class: 'lib-actions' },
       h('button', { class: 'gem small', onClick: () => scanScreen({ collection: true }) }, icon('eye'), 'Escanear cartas'),
+      h('button', { class: 'gem small bronze', title: 'Escanear con el móvil en vertical: para añadir cartas rápido al abrir un sobre', onClick: () => scanScreen({ collection: true, portrait: true }) }, '📱 En vertical'),
       h('button', { class: 'gem small bronze', onClick: () => openPicker((card) => { addTo(lib.collection, card); save(); toast(`${displayName(card)} añadida a tu colección.`); libraryHome('coll'); }, { title: 'Añadir a la colección', confirmLabel: 'Añadir', showLands: true, price: true }) }, icon('grimoire'), 'Añadir buscando')),
     all.length ? h('div', { class: 'lib-fbar' }, sortSel, countBtn, clearBtn, sizeControl()) : null,
     all.length ? panel : null,
@@ -455,8 +458,11 @@ function addToDeckSheet(e) {
  * al mazo (o a la colección). Para varias copias: quita la carta y vuelve a ponerla
  * (o pulsa +1).
  */
-function scanScreen({ deckId = null, collection = false }) {
+function scanScreen({ deckId = null, collection = false, portrait = null }) {
   lib = load();
+  // en vertical: el móvil en una mano y la carta en la otra (se recuerda la última elección)
+  if (portrait == null) { try { portrait = localStorage.getItem('mtgvr-scan-portrait') === '1'; } catch { portrait = false; } }
+  try { localStorage.setItem('mtgvr-scan-portrait', portrait ? '1' : '0'); } catch { /* */ }
   const deck = deckId ? lib.decks.find((d) => d.id === deckId) : null;
   const store = deck ? deck.cards : lib.collection;
   const label = deck ? deck.name : 'Mi colección';
@@ -528,8 +534,18 @@ function scanScreen({ deckId = null, collection = false }) {
     if (trOff) trOff();
     if (watcher) watcher.stop();
     stopCamera();
+    if (portrait) lockOrientation('landscape');
     if (deck) deckScreen(deck.id); else libraryHome('coll');
   };
+  const orientBtn = h('button', { class: 'act small scan-orient', title: portrait ? 'Volver a la pantalla en horizontal' : 'Escanear con el móvil en vertical' },
+    portrait ? '🖥 Horizontal' : '📱 Vertical');
+  orientBtn.addEventListener('click', () => {
+    if (trOff) trOff();
+    if (watcher) watcher.stop();
+    stopCamera();
+    if (portrait) lockOrientation('landscape');
+    scanScreen({ deckId, collection, portrait: !portrait });
+  });
   const modeBtn = h('button', { class: 'act small scan-mode' });
   const paintMode = () => {
     modeBtn.textContent = free ? '🎯 Usar recuadro' : '✋ Sin recuadro';
@@ -544,11 +560,12 @@ function scanScreen({ deckId = null, collection = false }) {
     if (watcher) watcher.setFree(free);
   });
   const hint = h('p', { class: 'muted' });
-  const screen = h('div', { class: 'scan-screen' },
+  const screen = h('div', { class: 'scan-screen' + (portrait ? ' vertical' : '') },
     video, h('div', { class: 'cam-shade' }), frame, outline,
     h('div', { class: 'scan-top' },
       h('button', { class: 'rune-btn', onClick: exit }, icon('back')),
-      h('div', {}, h('b', {}, label), counter)),
+      h('div', {}, h('b', {}, label), counter),
+      orientBtn),
     h('div', { class: 'scan-side' },
       status,
       hint,
@@ -563,6 +580,13 @@ function scanScreen({ deckId = null, collection = false }) {
   clear(root).append(screen);
   paintCount();
   paintMode();
+  if (portrait) {
+    // con el móvil ya en vertical, la cámara llena la parte de arriba de la pantalla
+    const fit = () => { if (!screen.isConnected) { window.removeEventListener('resize', fit); return; } if (isPortrait()) video.dataset.fit = 'cover'; else delete video.dataset.fit; };
+    window.addEventListener('resize', fit);
+    fit();
+    lockOrientation('portrait');
+  }
 
   const region = () => {
     const v = video.getBoundingClientRect();

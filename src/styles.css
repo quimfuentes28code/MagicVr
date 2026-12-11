@@ -1851,3 +1851,23 @@ span.dc-pip { opacity: 1; width: 18px; height: 18px; cursor: default; }
   .table-screen.virtual .vhand .vcard:hover, .table-screen.virtual .vhand .vcard:focus-visible { transform: translateY(-3px); box-shadow: 0 0 0 2px var(--gold-hi, #f3c86b), 0 6px 16px rgba(0, 0, 0, .6); }
   .table-screen.virtual .vhand .vcard.playing { transform: none; }
 }
+
+/* ---------- escáner en vertical (móvil en una mano, la carta en la otra) ---------- */
+body.allow-portrait .rotate-hint { display: none !important; }
+.scan-top .scan-orient { margin-left: 4px; }
+@media (orientation: portrait) {
+  .scan-screen.vertical .scan-cam { top: 0; bottom: auto; height: 58%; object-fit: cover; }
+  .scan-screen.vertical .cam-shade { bottom: 42%; }
+  .scan-screen.vertical .scan-frame { left: 50%; top: 31%; height: min(42vh, 380px); }
+  .scan-screen.vertical .scan-top { right: max(12px, env(safe-area-inset-right)); flex-wrap: wrap; }
+  .scan-screen.vertical .scan-top .scan-orient { margin-left: auto; }
+  .scan-screen.vertical .scan-side { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: 44%; border-radius: 18px 18px 0 0; padding: 12px max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-bottom)); gap: 6px; }
+  .scan-screen.vertical .scan-status { min-height: 0; font-size: 16px; }
+  .scan-screen.vertical .scan-side > .muted { display: none; } /* la explicación larga no cabe: el estado ya guía */
+  .scan-screen.vertical .scan-mode { align-self: flex-start; }
+  .scan-screen.vertical .scan-recent { flex-direction: row; overflow-x: auto; overflow-y: hidden; flex: 1; align-items: stretch; scroll-snap-type: x mandatory; }
+  .scan-screen.vertical .scan-item { flex: none; width: 31%; min-width: 104px; flex-direction: column; align-items: center; text-align: center; justify-content: flex-start; scroll-snap-align: start; font-size: 12px; padding: 6px; }
+  .scan-screen.vertical .scan-item img { width: 56px; }
+  .scan-screen.vertical .scan-item span { flex: none; }
+  .scan-screen.vertical .row-btns .act { flex: 1; padding: 10px 6px; font-size: 15px; }
+}

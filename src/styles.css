@@ -1919,3 +1919,4 @@ body.allow-portrait .rotate-hint { display: none !important; }
 .tip-card li { margin: 5px 0; line-height: 1.4; }
 .tip-card .act { width: 100%; }
 .intro-card { max-height: calc(100% - 12px); overflow-y: auto; }
+.guide-book { max-width: 900px; }

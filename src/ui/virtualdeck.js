@@ -29,6 +29,7 @@ export function createVirtualDeck({ session, cards, commander = null, onPlay, ca
   let discardOpen = false;
   let busy = false;
   let lastPlayed = null; // por si deshaces la jugada
+  let deckedOut = false;
 
   // ---------------------------------------------------------- la mano en pantalla
   // Abajo, como en los juegos de cartas del móvil: se pliega para dejar ver la mesa.
@@ -110,7 +111,11 @@ export function createVirtualDeck({ session, cards, commander = null, onPlay, ca
     let got = 0;
     for (let i = 0; i < n; i++) {
       const c = library.shift();
-      if (!c) { toast('No te quedan cartas en la biblioteca.', 'warn'); break; }
+      if (!c) {
+        // como en el juego de verdad: robar sin cartas en la biblioteca hace perder
+        if (!deckedOut) { deckedOut = true; toast('No te quedan cartas en la biblioteca: pierdes la partida.', 'warn', 6000); setTimeout(() => session.dispatch({ t: 'deckOut' }), 0); }
+        break;
+      }
       hand.push(c); got++;
     }
     return got;
@@ -342,7 +347,7 @@ export function createVirtualDeck({ session, cards, commander = null, onPlay, ca
       close = sheet(h('div', {}, h('h3', {}, title), h('p', { class: 'muted' }, 'Lo que no muevas se queda arriba, en este orden.'), rows));
     };
     const actions = [
-      ['🃏 Robar una carta', () => { close(); if (drawN(1)) { prevHC += 1; session.dispatch({ t: 'hand', target: me(), delta: 1 }); } paint(); }],
+      ['🃏 Robar una carta', () => { close(); if (!library.length) { toast('Tu biblioteca está vacía.', 'warn'); return; } if (drawN(1)) { prevHC += 1; session.dispatch({ t: 'hand', target: me(), delta: 1 }); } paint(); }],
       ['👁 Mirar las de arriba (adivinar, vigilar…)', () => { close(); askNumber('¿Cuántas cartas miras?', (n) => topN(n, `Las ${n} de arriba`, [['Abajo', (c) => library.push(take(c))], ['Al cementerio', (c) => session.dispatch({ t: 'zoneCard', card: strip(take(c)), to: 'graveyard', why: 'vigilar' })], ['A la mano', (c) => { hand.push(take(c)); prevHC += 1; session.dispatch({ t: 'hand', target: me(), delta: 1 }); }]])); }],
       ['🔎 Buscar una carta (y barajar)', () => search()],
       ['⚰ Moler (de arriba al cementerio)', () => { close(); askNumber('¿Cuántas cartas mueles?', (n) => { for (let i = 0; i < n && library.length; i++) session.dispatch({ t: 'zoneCard', card: strip(library.shift()), to: 'graveyard', why: 'moler' }); paint(); }); }],

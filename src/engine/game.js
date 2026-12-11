@@ -1344,6 +1344,11 @@ const HANDLERS = {
   concede(s, a, pl) {
     eliminate(s, pl, 'se rinde');
   },
+  /** Mazo virtual: has tenido que robar sin cartas en la biblioteca (regla 704.5b: pierdes). */
+  deckOut(s, a, pl) {
+    if (!pl.virtual) return s;
+    eliminate(s, pl, 'tiene que robar y no le quedan cartas en la biblioteca');
+  },
 
   /** Cambiar la imagen (edición) de una carta en juego. */
   setImage(s, a) {

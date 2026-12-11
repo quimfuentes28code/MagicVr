@@ -752,7 +752,7 @@ function rulesScreen(tab = 'rules') {
       h('span', { class: 'pip', style: { background: manaColor(c), fontSize: '16px' } }), BOT_DECKS[c].label)));
   let body;
   if (tab === 'guide') {
-    body = h('div', { class: 'rules-book parchment' },
+    body = h('div', { class: 'deck-view parchment guide-book' },
       h('p', { class: 'muted' }, 'Todo lo que puede hacer la app y cómo se usa. Toca cada apartado para abrirlo.'),
       featureGuide());
   } else if (tab === 'rules') {

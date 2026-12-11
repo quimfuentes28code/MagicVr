@@ -2,6 +2,7 @@
 // de invocación, donde la cámara reconoce sola las cartas que pones.
 
 import { createTranslator } from './translator.js';
+import { createDiorama } from './diorama.js';
 import { h, clear, append, sheet, toast, burst, floatText } from './dom.js';
 import { cardFace, cardInfo } from './cardview.js';
 import { icon } from './icons.js';
@@ -198,6 +199,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       window.__mtg = {
         session,
         spell: (e) => spellVisual(S(), { id: 0, ...e }, new Set()),
+        get decor() { return decor; },
         normalize: normalizeCard,
         tokenImage,
         seen: (c) => playRecognized(normalizeCard(c)),
@@ -222,7 +224,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       summonStatus.textContent = text;
     },
     onCard: (card) => onCardSeen(card),
-    onOutline: (o) => { drawOutline(o); translator.update(o); },
+    onOutline: (o) => { drawOutline(o); translator.update(o); decor.observe(o); },
   });
 
   // Contorno de la carta que está viendo el círculo (ámbar: leyendo; verde: reconocida).
@@ -232,6 +234,8 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
   outline.append(outlinePoly);
   screen.append(outline);
   const translator = createTranslator(screen, video);
+  // decoración viva en la mesa: se coloca sola con las cartas que ve la cámara
+  const decor = createDiorama(screen, video, { summonRect: () => summon.getBoundingClientRect(), zoom: () => 1 });
   function drawOutline(o) {
     if (!o) { outline.classList.remove('show'); return; }
     const v = video.getBoundingClientRect();
@@ -2115,6 +2119,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
     offPrefs();
     capObserver?.disconnect();
     split?.destroy();
+    decor.destroy();
     window.removeEventListener('devicemotion', onMotion);
     unsub();
     watcher.stop();

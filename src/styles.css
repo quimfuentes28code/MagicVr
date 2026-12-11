@@ -1788,3 +1788,7 @@ span.dc-pip { opacity: 1; width: 18px; height: 18px; cursor: default; }
 .pt-bottom { position: absolute; top: -8px; right: -8px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #4a140e; color: #f7dc8f; font-size: 16px; box-shadow: 0 2px 6px rgba(0, 0, 0, .5); }
 .pt-big img { width: 100%; max-width: 480px; display: block; margin: 0 auto; border-radius: 4.5%; }
 @media (max-width: 700px) { .st-top { grid-template-columns: repeat(2, 1fr); } .st-bar { grid-template-columns: 84px 1fr 38px 32px; } }
+
+/* decoración viva en la mesa (realidad aumentada): entre el vídeo y el tablero */
+.ar-decor { position: absolute; z-index: 0; pointer-events: none; }
+.table-screen.no-cam .ar-decor { display: none; }

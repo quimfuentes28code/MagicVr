@@ -2116,11 +2116,11 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
         split ? h('button', { class: 'act primary', style: { width: '100%', marginBottom: '8px' }, onClick: () => { close(); split.openPanel(); } }, '📷 Pantalla y cámaras') : null,
         h('div', { class: 'actions' },
           h('button', { class: 'act', onClick: () => { close(); openLog(); } }, 'Crónica de la partida'),
-          h('button', { class: 'act', onClick: () => { close(); playCard(); } }, 'Grimorio'),
+          vdeck ? null : h('button', { class: 'act', onClick: () => { close(); playCard(); } }, 'Grimorio'),
           h('button', { class: 'act danger', onClick: () => { close(); if (confirm('¿Rendirte?')) session.dispatch({ t: 'concede' }); } }, 'Rendirse'),
           h('button', { class: 'act', onClick: () => { close(); exit(); } }, 'Salir al menú'))),
       // ajustes de la mesa y la cámara
-      tableTab: (close) => {
+      tableTab: vdeck ? () => [h('p', { class: 'muted' }, 'Sin cámara no hace falta ajustar la mesa. El tapete se cambia en la pestaña Pantalla.')] : (close) => {
         const slider = (label, key, min, max, step) => h('label', { class: 'slider' }, h('span', {}, label),
           h('input', { type: 'range', min, max, step, value: st[key], onInput: (e) => { st[key] = +e.target.value; saveSettings(st); mat.style.setProperty('--tilt', st.tilt + 'deg'); mat.style.setProperty('--zoom', st.zoom); } }));
         return [
@@ -2228,6 +2228,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
   const offPrefs = onPrefs((k) => {
     if (k === 'botSpeed' || k === '*') applyBotSpeed();
     if (k === 'turnTimer' || k === '*') ui.clockKey = null;
+    if (k === 'playmat' || k === '*') applyPlaymat(screen);
     if (['expert', 'muted', 'autoPass', 'turnTimer', '*'].includes(k)) render(S());
   });
 

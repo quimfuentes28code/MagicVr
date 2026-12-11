@@ -18,7 +18,9 @@ import { preloadVision } from './vision.js';
 import { loadCardDb, cardDbCount, cardDbReady, searchNames, cardByName } from './carddb.js';
 import { manaColor } from './ui/dom.js';
 import { startMusic, musicOn, setMusic, setMusicTrack } from './ui/music.js';
-import { openLibrary, onLibrarySave } from './ui/library.js';
+import { openLibrary, onLibrarySave, virtualDeckOf, savedDecks } from './ui/library.js';
+import { PLAYMATS, setCustomPlaymat } from './ui/playmat.js';
+import { setPref } from './settings.js';
 import { accountsEnabled, initAccount, currentUser, onAccountChange, pushLibrary, rankedStart, rankedReport, rankedMatch, queueJoin, queueTake, queueLeave, refreshProfile } from './account.js';
 import { openAccount, syncLibrary } from './ui/account.js';
 import { RANKED_ENABLED } from './config.js';
@@ -460,10 +462,11 @@ function watchRanked(session, matchId, users) {
 }
 
 // ------------------------------------------------------- contra bots
-function botSetup(mode) {
+function botSetup(mode, preDeck = null) {
   let bots = mode === 'commander' ? 3 : 1;
   let color = 'random';
   let level = 'normal';
+  let deckId = preDeck; // null: tus cartas físicas con la cámara
   const LEVELS = { easy: ['Aprendiz', 'No responde ni usa trucos de combate.'], normal: ['Mago', 'Responde en la pila y usa trucos de combate.'], hard: ['Archimago', 'Igual que Mago y además contrarresta tus hechizos importantes.'] };
   const render = () => {
     clear(app).append(subScreen(mode === 'commander' ? 'Commander contra golems' : 'Duelo contra un golem', () => modeMenu(mode),
@@ -476,25 +479,59 @@ function botSetup(mode) {
           COLORS.map((c) => h('button', { class: 'sigil-opt' + (color === c ? ' on' : ''), onClick: () => { color = c; render(); } },
             h('span', { class: 'pip', style: { background: manaColor(c), fontSize: '18px' } }), BOT_DECKS[c].label))),
         color !== 'random' ? h('p', { class: 'muted' }, BOT_DECKS[color].blurb) : null,
-        h('p', { class: 'muted' }, mode === 'commander'
+        h('div', { class: 'field-label' }, 'Tu mazo'),
+        h('div', { class: 'seg wrap' },
+          h('button', { class: 'sigil-opt' + (!deckId ? ' on' : ''), onClick: () => { deckId = null; render(); } }, '📷 Cartas físicas'),
+          savedDecks().filter((d) => d.n >= 8).map((d) => h('button', { class: 'sigil-opt' + (deckId === d.id ? ' on' : ''), onClick: () => { deckId = d.id; render(); } }, `🃏 ${d.name} (${d.n})`))),
+        deckId ? [h('p', { class: 'muted' }, 'Sin cámara: la app baraja tu mazo, roba tus 7 cartas y juegas tocándolas en pantalla. Las reglas son las mismas.'), playmatPicker(render)]
+          : h('p', { class: 'muted' }, mode === 'commander'
           ? 'Prepara tu mazo de Commander. Al empezar, toca tu zona de Mando y pon tu comandante en el círculo.'
           : 'Baraja tu mazo, roba 7 cartas y apunta la cámara a tu mesa.'),
         h('div', { class: 'field-label' }, 'Dificultad'),
         h('div', { class: 'seg' }, Object.entries(LEVELS).map(([k, [label]]) => h('button', { class: 'sigil-opt' + (level === k ? ' on' : ''), onClick: () => { level = k; render(); } }, label))),
         h('p', { class: 'muted' }, LEVELS[level][1]),
-        h('button', { class: 'gem wide', onClick: () => startBotGame(mode, bots, color, level) }, '¡A la batalla!'),
+        h('button', { class: 'gem wide', onClick: () => startBotGame(mode, bots, color, level, deckId) }, '¡A la batalla!'),
       )));
   };
   render();
 }
 
-function startBotGame(mode, nBots, color, level = 'normal') {
+async function startBotGame(mode, nBots, color, level = 'normal', deckId = null) {
+  let virtual = null;
+  if (deckId) {
+    try { await loadCardDb(); } catch { toast('No se ha podido abrir la base de cartas: hace falta para jugar sin cámara.', 'warn'); return; }
+    virtual = virtualDeckOf(deckId);
+    if (!virtual || virtual.cards.length < 8) { toast('Ese mazo no tiene cartas suficientes.', 'warn'); return; }
+    if (virtual.missing) toast(`${virtual.missing} carta${virtual.missing === 1 ? '' : 's'} del mazo no se han encontrado y se quedan fuera.`, 'info');
+  }
   const colors = color === 'random' ? shuffled(COLORS) : Array(nBots).fill(color);
-  const players = [{ id: 'me', name: myName() }];
+  const players = [{ id: 'me', name: myName(), virtual: !!virtual, ...(virtual && virtual.commander && mode === 'commander' ? { commander: virtual.commander } : {}) }];
   for (let i = 0; i < nBots; i++) players.push(botPlayer(i, colors[i % colors.length], mode, level));
   const state = createGame({ mode, players });
-  return mountTable(app, new Session({ role: 'local', state, me: 'me' }), { onExit: menu });
+  return mountTable(app, new Session({ role: 'local', state, me: 'me' }), { onExit: menu, virtual });
 }
+
+/** Elegir el tapete (fondo de la mesa sin cámara). */
+function playmatPicker(rerender) {
+  const cur = pref('playmat') || 'bosque';
+  const file = h('input', { type: 'file', accept: 'image/*', style: { display: 'none' }, onChange: async () => {
+    const f = file.files && file.files[0];
+    if (!f) return;
+    try { await setCustomPlaymat(f); setPref('playmat', 'custom'); rerender(); } catch (e) { toast(e.message, 'warn'); }
+  } });
+  return h('div', {},
+    h('div', { class: 'field-label' }, 'Tapete'),
+    h('div', { class: 'mat-row' }, PLAYMATS.map(([id, label, hint]) => h('button', {
+      class: 'mat-opt' + (cur === id ? ' on' : ''), 'data-mat': id, title: hint,
+      onClick: () => { if (id === 'custom') file.click(); else { setPref('playmat', id); rerender(); } },
+    }, h('span', { class: 'mat-swatch' }), h('span', {}, label)))), file);
+}
+
+// «▶ Jugar sin cámara» desde un mazo de la biblioteca
+window.addEventListener('invoka:play-deck', (e) => {
+  const d = savedDecks().find((x) => x.id === e.detail);
+  botSetup(d && d.format === 'commander' ? 'commander' : '1v1', e.detail);
+});
 
 function startTutorialGame() {
   // En el tutorial empiezas tú y el golem no usa trucos.

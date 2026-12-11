@@ -14,6 +14,10 @@ import { getPrices, printIdOf, mainPrice } from '../prices.js';
 import { buildDeck, suggestCards, deckAdvice, poolFrom, playable, THEME_ES, COLORS, BASICS, tribeEs, TEMPLATES, templateById, collectionReport, templateCoverage, canBeCommander, TYPE_ES, FUNC_ES } from '../deckbuilder.js';
 import { libApi as L } from './library.js';
 import { chatTurn, newChat, chatDeckName, SUGGESTIONS } from '../deckchat.js';
+import { loadCombos } from '../combos.js';
+import { freePool } from '../decklist.js';
+import { pref, setPref } from '../settings.js';
+import { reviewDeck, reviewEnabled } from '../deckreview.js';
 
 const COLOR_ES = { W: 'blanco', U: 'azul', B: 'negro', R: 'rojo', G: 'verde' };
 const COLOR_NAME = { W: 'Blanco', U: 'Azul', B: 'Negro', R: 'Rojo', G: 'Verde' };
@@ -26,15 +30,34 @@ const nameOf = (card) => card.printedName || card.name;
 
 /** Espera a que esté cargada la base de cartas (para leer el texto de tus cartas). */
 async function ready(onWait) {
-  if (cardDbReady()) return true;
+  loadCombos(); // combos conocidos (en segundo plano; si no están, se monta igual)
+  if (cardDbReady()) { await Promise.race([loadCombos(), new Promise((r) => setTimeout(r, 1500))]); return true; }
   onWait && onWait();
-  try { await loadCardDb(); return true; } catch { return false; }
+  try { await loadCardDb(); await Promise.race([loadCombos(), new Promise((r) => setTimeout(r, 1500))]); return true; } catch { return false; }
 }
 
 /** Tu colección como «pool»: cada carta (completa) y cuántas copias tienes. */
-function myPool() {
+// el mazo que se está editando a mano (sus cartas no se descuentan)
+let editingDeck = null;
+/** Tu colección, sin las copias que ya usan tus otros mazos (si está activado). */
+function myPool(ignoreId = editingDeck) {
   L.reload();
-  return poolFrom(Object.values(L.lib.collection), (e) => L.cardOfEntry(e));
+  const pool = poolFrom(Object.values(L.lib.collection), (e) => L.cardOfEntry(e));
+  if (pref('deckExclusive') === false) return pool;
+  return freePool(pool, L.lib.decks, ignoreId).pool;
+}
+/** Cuántas copias están apartadas en tus mazos. */
+function reservedCount() {
+  L.reload();
+  return freePool(poolFrom(Object.values(L.lib.collection), (e) => L.cardOfEntry(e)), L.lib.decks).reserved;
+}
+/** Interruptor: no usar las cartas que ya están en otros mazos. */
+function exclusiveToggle(onChange) {
+  const on = pref('deckExclusive') !== false;
+  const n = reservedCount();
+  return h('label', { class: 'toggle dc-exclusive' },
+    h('input', { type: 'checkbox', checked: on, onChange: (e) => { setPref('deckExclusive', e.target.checked); onChange && onChange(); } }),
+    h('span', {}, '🔒 No usar las cartas que ya están en mis otros mazos', h('small', { class: 'muted' }, on ? (n ? ` (${n} copias apartadas en tus mazos)` : ' (aún no tienes cartas en mazos)') : ' (ahora puede repetir cartas de otros mazos)')));
 }
 
 function screen(title, onBack, ...kids) {
@@ -58,6 +81,7 @@ function listSheet(title, items, extra = null) {
 }
 
 export function creatorView() {
+  editingDeck = null;
   const box = h('div', { class: 'deck-view parchment dc-view' });
   if (!mode || !MODES[mode]) {
     // 1. ¿para qué modo de juego?
@@ -83,6 +107,7 @@ export function creatorView() {
         h('span', { class: 'dc-modebadge' }, `${M.icon} Modo: ${M.name}`),
         h('span', { class: 'muted dc-rules' }, M.rules),
         h('button', { class: 'act small', onClick: () => { setMode(null); L.home('creator'); } }, 'Cambiar de modo')),
+      exclusiveToggle(() => L.home('creator')),
       chatBanner(),
       h('h3', { class: 'lib-group' }, `Tu colección para ${M.name}: ${rep.total} cartas utilizables (${rep.distinct} distintas)`),
       // comandantes
@@ -148,6 +173,7 @@ function generalCtx() {
 }
 
 export function openChat() {
+  editingDeck = null;
   if (!chat) chat = { mem: newChat(mode), log: [{ who: 'bot', lines: ['¡Hola! Soy tu asistente de mazos. Dime qué mazo quieres y lo monto con las cartas de tu colección, sin internet.', 'Por ejemplo: «Hazme un mazo azul y blanco, lo más guarro posible», «Un Commander con fichas» o «¿Qué comandantes tengo?». Escribe «ayuda» para ver todo lo que entiendo.'], chips: SUGGESTIONS }] };
   chat.mem.mode = chat.mem.mode || mode;
   const list = h('div', { class: 'dc-chatlog' });
@@ -198,7 +224,7 @@ export function openChat() {
   };
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
   screen('Asistente de mazos', () => L.home('creator'),
-    h('p', { class: 'muted set-note' }, 'Monta mazos y responde preguntas sobre tu colección («¿cuánto suman mis cartas de 1 a 5 €?»), cartas («¿qué hace Relámpago?») y reglas («¿qué es arrollar?»). Funciona sin conexión salvo los precios. Entiende colores (también Azorius, Izzet, Golgari…), Duelo o Commander, estilo, tribus, temas y «más / sin» cada cosa. «Lo más guarro posible» activa el modo competitivo. Solo usa cartas de tu colección.'),
+    h('p', { class: 'muted set-note' }, 'Monta mazos y responde preguntas sobre tu colección («¿cuánto suman mis cartas de 1 a 5 €?»), cartas («¿qué hace Relámpago?») y reglas («¿qué es arrollar?»). Funciona sin conexión salvo los precios. Entiende colores (también Azorius, Izzet, Golgari…), Duelo o Commander, estilo, tribus, temas y «más / sin» cada cosa. «Lo más guarro posible» activa el modo competitivo. Solo usa cartas de tu colección' + (pref('deckExclusive') !== false ? ' que no estén ya en otros mazos tuyos (se puede cambiar en el Creador).' : '.')),
     list,
     h('div', { class: 'dc-chatbar' }, input,
       h('button', { class: 'gem small', onClick: () => send() }, 'Enviar'),
@@ -441,8 +467,10 @@ function autoResult(o, d, pool, seed, onBack = null) {
     h('div', { class: 'dc-stats' }, curveChart(d.stats.curve), rolesLine(d.stats.roles)),
     templateById(d.format, d.template) ? structureTable(templateById(d.format, d.template), [...d.spells, ...d.lands, ...basicCards].map((x) => ({ card: x.card, n: x.n })), !!d.commander) : null,
     d.warnings.length ? h('div', { class: 'dc-warnings' }, d.warnings.map((w) => h('p', {}, '⚠ ' + w))) : null,
+    synergyBlock(d),
     h('div', { class: 'lib-actions' },
       h('button', { class: 'gem small', onClick: () => saveAuto(d, nameInput.value.trim() || title, false) }, '💾 Guardar mazo'),
+      reviewEnabled() ? h('button', { class: 'gem small', onClick: () => openReview(reviewInput(d), pool, (sw) => { applySwapAuto(d, sw); autoResult(o, d, pool, seed, onBack); }) }, '🧠 Revisión de un experto (IA)') : null,
       h('button', { class: 'gem small bronze', onClick: () => runAuto(o, seed + 1, onBack) }, '🎲 Otra versión'),
       h('button', { class: 'gem small', onClick: () => stepMode(d, o, () => autoResult(o, d, pool, seed, onBack), seed, nameInput.value.trim() || title) }, '🃏 Montarlo carta a carta'),
       h('button', { class: 'gem small bronze', onClick: () => saveAuto(d, nameInput.value.trim() || title, true) }, '🛠 Guardar y ajustar a mano'),
@@ -456,6 +484,93 @@ function autoResult(o, d, pool, seed, onBack = null) {
     h('div', { class: 'dc-list' },
       d.lands.map((l) => cardRow(l.card, l.n, l.reason)),
       basicCards.map((b) => cardRow(b.card, b.n, b.owned >= b.n ? 'Tierra básica' : `Tierra básica${b.owned ? ` (tienes ${b.owned} registradas)` : ' (de tu caja)'}`))));
+}
+
+/** Planes del mazo (qué cartas los ponen en marcha y cuáles se benefician) y combos. */
+function synergyBlock(d) {
+  const plans = d.synergy || [];
+  const combos = d.combos || [];
+  if (!plans.length && !combos.length) return null;
+  const names = (l) => [...new Set(l)].slice(0, 6).join(', ') + (new Set(l).size > 6 ? '…' : '');
+  return h('div', { class: 'dc-synergy' },
+    combos.length ? [h('b', {}, '🔗 Combos en el mazo'), combos.map((c) => h('p', {}, h('strong', {}, c.cards.join(' + ')), c.result.length ? ` → ${c.result.join(', ')}` : ''))] : null,
+    plans.length ? [h('b', {}, '⚙ Cómo se ayudan las cartas'), plans.slice(0, 4).map((x) => h('p', {},
+      h('strong', {}, x.label.charAt(0).toUpperCase() + x.label.slice(1)), ': ', names(x.enablers), ' lo ponen en marcha → ', names(x.payoffs), ' sacan provecho.'))] : null);
+}
+
+/** Datos del mazo creado para la revisión con IA. */
+function reviewInput(d) {
+  return {
+    format: d.format, colors: d.colors, commander: d.commander ? d.commander.card : null,
+    list: d.spells.map((s) => ({ card: s.card, n: s.n })),
+    lands: d.lands.reduce((a, l) => a + l.n, 0) + d.basics.reduce((a, b) => a + b.n, 0),
+  };
+}
+
+/** Aplica un cambio propuesto por la IA al mazo creado (aún sin guardar). */
+function applySwapAuto(d, sw) {
+  const i = d.spells.findIndex((s) => s.card.id === sw.outCard.id);
+  if (i < 0) return;
+  const out = d.spells[i];
+  if (out.n > 1) out.n -= 1; else d.spells.splice(i, 1);
+  const cur = d.spells.find((s) => s.card.id === sw.inCard.id);
+  if (cur) cur.n += 1; else d.spells.push({ card: sw.inCard, n: 1, reason: 'Propuesta de la revisión con IA' });
+}
+
+/**
+ * Revisión con IA: plan, fuerzas, debilidades, sinergias y cambios (sólo con
+ * cartas de tu colección). onApply(swap) aplica un cambio.
+ */
+export async function openReview(input, pool, onApply) {
+  const box = h('div', { class: 'dc-review' }, h('h3', {}, '🧠 Revisión de un experto'), h('p', { class: 'muted' }, 'Pensando… (con IA gratuita puede tardar hasta un minuto)'));
+  const close = sheet(box);
+  let res;
+  try { res = await reviewDeck(input, pool); } catch (e) {
+    clear(box).append(h('h3', {}, '🧠 Revisión de un experto'), h('p', { class: 'warn' }, e.message || 'No se pudo hacer la revisión.'));
+    return;
+  }
+  const r = res.review;
+  const list = (title, items, cls = '') => (items && items.length ? [h('b', {}, title), h('ul', { class: cls }, items.map((t) => h('li', {}, t)))] : null);
+  const applied = new Set();
+  clear(box).append(
+    h('h3', {}, '🧠 Revisión de un experto', r.score ? h('span', { class: 'dc-score' }, ` · cohesión ${r.score}/10`) : null),
+    r.plan ? h('p', { class: 'dc-plan' }, r.plan) : null,
+    list('👍 Puntos fuertes', r.strengths),
+    list('👎 Puntos débiles', r.weaknesses),
+    r.synergies.length ? [h('b', {}, '🔗 Cartas que se potencian'), h('ul', {}, r.synergies.map((x) => h('li', {}, h('strong', {}, x.cards.join(' + ')), ': ', x.why)))] : null,
+    [h('b', {}, '🔄 Cambios con cartas de tu colección'),
+      r.swaps.length ? h('div', { class: 'dc-swaps' }, r.swaps.map((sw) => {
+        const btn = onApply ? h('button', { class: 'act small primary', onClick: () => { if (applied.has(sw.in)) return; applied.add(sw.in); onApply(sw); btn.textContent = '✔ Hecho'; btn.disabled = true; } }, 'Aplicar') : null;
+        return h('div', { class: 'dc-swap' }, h('p', {}, '➖ ', h('strong', {}, nameOf(sw.outCard)), '  ➕ ', h('strong', {}, nameOf(sw.inCard))), sw.why ? h('small', {}, sw.why) : null, btn);
+      })) : h('p', { class: 'muted' }, 'No propone cambios: con tu colección, el mazo ya está bien montado.')],
+    list('🎯 Cómo jugarlo', r.tips),
+    h('p', { class: 'muted dc-ai-note' }, `Revisión hecha con IA gratuita (${res.provider}). Puede equivocarse: tómala como la opinión de un amigo.`),
+    h('div', { class: 'row-btns' }, h('button', { class: 'act', onClick: () => close() }, 'Cerrar')));
+}
+
+/** Revisión con IA de un mazo ya guardado (los cambios se aplican al mazo). */
+export async function reviewSavedDeck(deckId) {
+  if (!(await ready())) { toast('No se pudo cargar la base de cartas.', 'warn'); return; }
+  const lib = L.reload();
+  const deck = lib.decks.find((d) => d.id === deckId);
+  if (!deck) return;
+  const rows = Object.entries(deck.cards).map(([k, e]) => ({ k, e, card: L.cardOfEntry(e) })).filter((x) => x.card);
+  const cmd = deck.commander && rows.find((x) => x.k === deck.commander);
+  const list = rows.filter((x) => x !== cmd).map((x) => ({ card: x.card, n: x.e.n }));
+  const colors = COLORS.filter((c) => [...rows].some((x) => (deck.format === 'commander' ? (x.card.colorIdentity || x.card.colors || []) : (x.card.colors || [])).includes(c)));
+  const input = { format: deck.format === 'commander' ? 'commander' : '1v1', colors, commander: cmd ? cmd.card : null, list, lands: list.filter((x) => x.card.isLand).reduce((a, x) => a + x.n, 0) };
+  openReview(input, myPool(deckId), (sw) => {
+    const lib2 = L.reload();
+    const d2 = lib2.decks.find((d) => d.id === deckId);
+    const outK = Object.keys(d2.cards).find((k) => d2.cards[k].id === sw.outCard.id);
+    if (outK) { d2.cards[outK].n -= 1; if (d2.cards[outK].n <= 0) delete d2.cards[outK]; }
+    const owned = Object.entries(lib2.collection).find(([, e]) => e.id === sw.inCard.id);
+    const e = owned ? owned[1] : L.entryOf(sw.inCard);
+    const k = L.keyOf(e);
+    if (d2.cards[k]) d2.cards[k].n += 1; else d2.cards[k] = { ...e, n: 1 };
+    L.save();
+    toast(`Cambiado: ${nameOf(sw.outCard)} → ${nameOf(sw.inCard)}`);
+  });
 }
 
 /** Guarda el mazo creado en tu biblioteca. */
@@ -510,6 +625,7 @@ function newBuilderDialog(fmt = mode || '1v1', template = null) {
 
 /** Constructor manual para un mazo: tu colección a un lado, el mazo al otro. */
 export async function openBuilder(deckId) {
+  editingDeck = deckId;
   screen('Creador de mazos', () => L.home('creator'), h('p', { class: 'muted' }, 'Abriendo el grimorio de cartas…'));
   if (!(await ready())) { toast('No se pudo cargar la base de cartas.', 'warn'); return; }
   const f = { q: '', type: 'all', colors: [], sort: 'suggest' };

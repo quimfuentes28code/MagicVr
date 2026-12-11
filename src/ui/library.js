@@ -2,17 +2,20 @@
 // cámara (una a una, en el círculo) o buscándolas en el grimorio. Se guarda en el
 // propio dispositivo.
 
-import { h, clear, sheet, toast, manaColor } from './dom.js';
+import { h, clear, sheet, lightbox, toast, manaColor } from './dom.js';
 import { icon } from './icons.js';
-import { cardFace, cardInfo } from './cardview.js';
+import { cardFace, cardSpotlight } from './cardview.js';
 import { openPicker } from './picker.js';
 import { startCamera, stopCamera, cameraSupported, cameraErrorText } from '../camera.js';
 import { CardWatcher, preloadVision } from '../vision.js';
 import { displayName } from '../engine/game.js';
 import { cardByOracle } from '../carddb.js';
+import { lockOrientation, isPortrait } from '../orientation.js';
 import { sfx } from './sfx.js';
 import { buzz } from '../native.js';
-import { creatorView, openBuilder } from './deckcreator.js';
+import { creatorView, openBuilder, reviewSavedDeck } from './deckcreator.js';
+import { reviewEnabled } from '../deckreview.js';
+import { statsView, missingSheet, missingOf, playtest, importDialog } from './libextra.js';
 import { priceWithLink, valueLine } from './price.js';
 import { createTranslator, translatorControls } from './translator.js';
 import { getPrice, getPrices, printIdOf, mainPrice, euros, PRICE_NOTE } from '../prices.js';
@@ -122,6 +125,23 @@ function cardTile(e, onClick, extra = null) {
     extra);
 }
 
+// tamaño de las miniaturas (se recuerda): s / m / l
+const SIZES = [['s', 'Pequeñas'], ['m', 'Medianas'], ['l', 'Grandes']];
+let tileSize = 'm';
+try { tileSize = localStorage.getItem('mtgvr-lib-size') || 'm'; } catch { /* */ }
+function sizeControl() {
+  const box = h('div', { class: 'lib-size', title: 'Tamaño de las cartas' });
+  const paint = () => {
+    document.querySelectorAll('.book').forEach((b) => { b.dataset.size = tileSize; });
+    clear(box).append(h('span', { class: 'lib-flabel' }, 'Tamaño'), ...SIZES.map(([id, t]) => h('button', {
+      class: 'lib-chip' + (tileSize === id ? ' on' : ''),
+      onClick: () => { tileSize = id; try { localStorage.setItem('mtgvr-lib-size', id); } catch { /* */ } paint(); },
+    }, t)));
+  };
+  paint();
+  return box;
+}
+
 // ------------------------------------------------------------- pantallas
 let root = null;
 let goBack = null;
@@ -140,9 +160,10 @@ function libraryHome(tab = 'decks') {
   const tabs = h('div', { class: 'book-tabs' },
     h('button', { class: 'sigil-opt' + (tab === 'decks' ? ' on' : ''), onClick: () => libraryHome('decks') }, icon('cards'), `Mis mazos (${lib.decks.length})`),
     h('button', { class: 'sigil-opt' + (tab === 'coll' ? ' on' : ''), onClick: () => libraryHome('coll') }, icon('book'), `Mi colección (${countOf(lib.collection)})`),
-    h('button', { class: 'sigil-opt' + (tab === 'creator' ? ' on' : ''), onClick: () => libraryHome('creator') }, '🧙 Creador de mazos'));
-  const body = tab === 'decks' ? decksView() : tab === 'creator' ? creatorView() : collectionView();
-  clear(root).append(shell('Biblioteca', goBack, h('div', { class: 'book' }, tabs, body)));
+    h('button', { class: 'sigil-opt' + (tab === 'creator' ? ' on' : ''), onClick: () => libraryHome('creator') }, '🧙 Creador de mazos'),
+    h('button', { class: 'sigil-opt' + (tab === 'stats' ? ' on' : ''), onClick: () => libraryHome('stats') }, '📊 Estadísticas'));
+  const body = tab === 'decks' ? decksView() : tab === 'creator' ? creatorView() : tab === 'stats' ? statsView() : collectionView();
+  clear(root).append(shell('Biblioteca', goBack, h('div', { class: 'book', 'data-size': tileSize }, tabs, body)));
 }
 
 function decksView() {
@@ -159,6 +180,7 @@ function decksView() {
   return h('div', { class: 'deck-view parchment' },
     h('div', { class: 'lib-decks' },
       h('button', { class: 'lib-deck lib-new', onClick: createDeckDialog }, h('span', { class: 'plus' }, '+'), h('b', {}, 'Nuevo mazo'), h('span', {}, 'Escanea tus cartas una a una')),
+      h('button', { class: 'lib-deck lib-new', onClick: importDialog }, h('span', { class: 'plus' }, '📥'), h('b', {}, 'Importar mazo'), h('span', {}, 'Desde un enlace (Moxfield, Archidekt…) o una lista')),
       ...tiles),
     !lib.decks.length ? h('p', { class: 'muted', style: { marginTop: '12px' } }, 'Aún no tienes mazos. Crea uno y ve poniendo tus cartas en el círculo: cada carta reconocida se añade sola.') : null);
 }
@@ -185,6 +207,7 @@ function deckScreen(id) {
   const deck = lib.decks.find((d) => d.id === id);
   if (!deck) return libraryHome('decks');
   const n = countOf(deck.cards);
+  const missing = missingOf(deck, lib.collection);
   const groups = new Map();
   const entries = Object.entries(deck.cards).sort((a, b) => a[1].cmc - b[1].cmc || entryName(a[1]).localeCompare(entryName(b[1])));
   for (const [k, e] of entries) {
@@ -195,6 +218,7 @@ function deckScreen(id) {
   }
   const order = [...TYPE_GROUPS.map(([g]) => g), 'Otras'];
   const cmd = deck.commander && deck.cards[deck.commander];
+  const deckOrder = [...(cmd ? [deck.commander] : []), ...order.filter((g) => groups.has(g)).flatMap((g) => groups.get(g).map(([k]) => k))];
   const name = h('input', { class: 'field-input lib-name', value: deck.name, maxLength: 40, onChange: (ev) => { deck.name = ev.target.value.trim() || deck.name; save(); } });
   const body = h('div', { class: 'deck-view parchment' },
     h('div', { class: 'lib-head' },
@@ -204,16 +228,22 @@ function deckScreen(id) {
     n ? h('div', { class: 'lib-value' }, valueLine(Object.values(deck.cards), 'El mazo vale')) : null,
     h('div', { class: 'lib-actions' },
       h('button', { class: 'gem small', onClick: () => scanScreen({ deckId: deck.id }) }, icon('eye'), 'Escanear cartas'),
+      h('button', { class: 'gem small bronze', title: 'Escanear con el móvil en vertical', onClick: () => scanScreen({ deckId: deck.id, portrait: true }) }, '📱 En vertical'),
       h('button', { class: 'gem small bronze', onClick: () => openPicker((card) => { const k = addTo(deck.cards, card); syncCollection(deck, k); save(); toast(`${displayName(card)} añadida.`); deckScreen(id); }, { title: 'Añadir al mazo', confirmLabel: 'Añadir al mazo', showLands: true, price: true }) }, icon('grimoire'), 'Añadir buscando'),
       h('button', { class: 'gem small bronze', onClick: () => openBuilder(deck.id) }, '🧙 Creador'),
-      h('button', { class: 'gem small bronze', onClick: () => deckOptions(deck) }, icon('gear'), 'Opciones')),
-    cmd ? [h('h3', { class: 'lib-group' }, 'Comandante'), h('div', { class: 'deck-grid' }, cardTile(cmd, () => entrySheet(deck, deck.commander), h('span', { class: 'lib-crown' }, icon('crown'))))] : null,
+      reviewEnabled() && n >= 10 ? h('button', { class: 'gem small bronze', onClick: () => reviewSavedDeck(deck.id) }, '🧠 Revisión IA') : null,
+      n >= 8 ? h('button', { class: 'gem small bronze', onClick: () => playtest(deck, () => deckScreen(id)) }, '🎲 Probar mano') : null,
+      n >= 8 ? h('button', { class: 'gem small', onClick: () => window.dispatchEvent(new CustomEvent('invoka:play-deck', { detail: deck.id })) }, '▶ Jugar sin cámara') : null,
+      missing.length ? h('button', { class: 'gem small bronze', onClick: () => missingSheet(deck) }, `🛒 Te faltan ${missing.reduce((a, x) => a + x.miss, 0)}`) : null,
+      h('button', { class: 'gem small bronze', onClick: () => deckOptions(deck) }, icon('gear'), 'Opciones'),
+      n ? sizeControl() : null),
+    cmd ? [h('h3', { class: 'lib-group' }, 'Comandante'), h('div', { class: 'deck-grid' }, cardTile(cmd, () => entrySheet(deck, deck.commander, deckOrder), h('span', { class: 'lib-crown' }, icon('crown'))))] : null,
     order.filter((g) => groups.has(g)).map((g) => [
       h('h3', { class: 'lib-group' }, `${g} (${groups.get(g).reduce((a, [, e]) => a + e.n, 0)})`),
-      h('div', { class: 'deck-grid' }, groups.get(g).map(([k, e]) => cardTile(e, () => entrySheet(deck, k)))),
+      h('div', { class: 'deck-grid' }, groups.get(g).map(([k, e]) => cardTile(e, () => entrySheet(deck, k, deckOrder)))),
     ]),
     !n ? h('p', { class: 'muted', style: { marginTop: '12px' } }, 'Mazo vacío. Pulsa «Escanear cartas» y ve poniéndolas en el círculo, una detrás de otra.') : null);
-  clear(root).append(shell(deck.name, () => libraryHome('decks'), h('div', { class: 'book' }, body)));
+  clear(root).append(shell(deck.name, () => libraryHome('decks'), h('div', { class: 'book', 'data-size': tileSize }, body)));
 }
 
 function deckOptions(deck) {
@@ -235,20 +265,78 @@ function exportDeck(deck) {
     .catch(() => sheet(h('div', {}, h('h3', {}, 'Lista del mazo'), h('textarea', { class: 'field-input', style: { height: '50vh', width: '100%' } }, text))));
 }
 
-function entrySheet(deck, k) {
-  const e = deck.cards[k];
-  if (!e) return;
-  const card = cardOfEntry(e);
-  const refresh = () => { save(); close(); deckScreen(deck.id); };
-  const canCmd = deck.format === 'commander' && e.legendary && e.creature;
-  const close = sheet(h('div', {},
-    card ? cardInfo(card, [], { price: true }) : h('h3', {}, entryName(e)),
-    h('p', { class: 'muted' }, `En este mazo: ${e.n} ${e.n === 1 ? 'copia' : 'copias'}.`),
-    h('div', { class: 'row-btns' },
-      h('button', { class: 'act', onClick: () => { e.n -= 1; if (e.n <= 0) { delete deck.cards[k]; if (deck.commander === k) deck.commander = null; } refresh(); } }, '−1'),
-      h('button', { class: 'act', onClick: () => { e.n += 1; syncCollection(deck, k); refresh(); } }, '+1'),
-      canCmd ? h('button', { class: 'act primary', onClick: () => { deck.commander = deck.commander === k ? null : k; refresh(); } }, deck.commander === k ? 'Quitar de comandante' : 'Hacer comandante') : null,
-      h('button', { class: 'act danger', onClick: () => { delete deck.cards[k]; if (deck.commander === k) deck.commander = null; refresh(); } }, 'Quitar del mazo'))));
+function entrySheet(deck, k, keys = null) {
+  if (!deck.cards[k]) return;
+  let changed = false;
+  browseCards({
+    keys: keys || [k],
+    start: k,
+    exists: (key) => !!deck.cards[key],
+    onClose: () => { if (changed) deckScreen(deck.id); },
+    render: (key, rerender) => {
+      const e = deck.cards[key];
+      const card = cardOfEntry(e);
+      const canCmd = deck.format === 'commander' && e.legendary && e.creature;
+      const act = (fn) => () => { fn(); changed = true; save(); rerender(); };
+      return { card, entry: e, extra: [
+        h('p', { class: 'muted' }, `En este mazo: ${e.n} ${e.n === 1 ? 'copia' : 'copias'}.` + (key === deck.commander ? ' Es tu comandante.' : '')),
+        h('div', { class: 'row-btns' },
+          h('button', { class: 'act', onClick: act(() => { e.n -= 1; if (e.n <= 0) { delete deck.cards[key]; if (deck.commander === key) deck.commander = null; } }) }, '−1'),
+          h('button', { class: 'act', onClick: act(() => { e.n += 1; syncCollection(deck, key); }) }, '+1'),
+          canCmd ? h('button', { class: 'act primary', onClick: act(() => { deck.commander = deck.commander === key ? null : key; }) }, deck.commander === key ? 'Quitar de comandante' : 'Hacer comandante') : null,
+          h('button', { class: 'act danger', onClick: act(() => { delete deck.cards[key]; if (deck.commander === key) deck.commander = null; }) }, 'Quitar del mazo')),
+      ] };
+    },
+  });
+}
+
+/**
+ * Visor de cartas en grande: la carta ocupa la pantalla y su ficha va al lado.
+ * keys: el orden de la lista que se está viendo; con ‹ › (o las flechas del teclado,
+ * o deslizando) se pasa a la anterior / siguiente sin cerrar.
+ * render(key, rerender) => { card, entry, extra }.
+ */
+function browseCards({ keys, start, exists, render, onClose }) {
+  keys = keys.filter(exists);
+  let idx = Math.max(0, keys.indexOf(start));
+  const stage = h('div', { class: 'lb-stage' });
+  const prev = h('button', { class: 'lb-nav lb-prev', title: 'Anterior (←)', 'aria-label': 'Anterior', onClick: () => go(-1) }, '‹');
+  const next = h('button', { class: 'lb-nav lb-next', title: 'Siguiente (→)', 'aria-label': 'Siguiente', onClick: () => go(1) }, '›');
+  const counter = h('div', { class: 'lb-count' });
+  const box = h('div', { class: 'lb-wrap' }, stage, prev, next, counter);
+  function go(d) {
+    if (keys.length < 2) return;
+    idx = (idx + d + keys.length) % keys.length;
+    paint(d);
+  }
+  function paint(dir = 0) {
+    keys = keys.filter(exists);
+    if (!keys.length) { close(); return; }
+    idx = Math.min(idx, keys.length - 1);
+    const key = keys[idx];
+    const { card, entry, extra } = render(key, () => paint());
+    const view = card
+      ? cardSpotlight(card, { image: entry.image, extra, name: entryName(entry) })
+      : h('div', { class: 'spot' }, h('div', { class: 'spot-info parchment' }, h('h3', {}, entryName(entry)), extra));
+    if (dir) view.classList.add(dir > 0 ? 'from-right' : 'from-left');
+    clear(stage).append(view);
+    const many = keys.length > 1;
+    prev.hidden = next.hidden = !many;
+    counter.textContent = many ? `${idx + 1} / ${keys.length}` : '';
+  }
+  let tx = null;
+  let ty = 0;
+  box.addEventListener('touchstart', (ev) => { const t = ev.touches[0]; tx = t.clientX; ty = t.clientY; }, { passive: true });
+  box.addEventListener('touchend', (ev) => {
+    if (tx == null) return;
+    const t = ev.changedTouches[0];
+    const dx = t.clientX - tx;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(t.clientY - ty)) go(dx < 0 ? 1 : -1);
+    tx = null;
+  });
+  const close = lightbox(box, { onClose, keys: { ArrowLeft: () => go(-1), ArrowRight: () => go(1) } });
+  paint();
+  return close;
 }
 
 // filtros de la colección (se recuerdan mientras dure la sesión)
@@ -320,74 +408,38 @@ function collectionView() {
       h('input', { class: 'field-input lib-search', type: 'search', placeholder: 'Buscar en tu colección…', onInput: (ev) => { f.q = ev.target.value; paint(); } })),
     h('div', { class: 'lib-actions' },
       h('button', { class: 'gem small', onClick: () => scanScreen({ collection: true }) }, icon('eye'), 'Escanear cartas'),
+      h('button', { class: 'gem small bronze', title: 'Escanear con el móvil en vertical: para añadir cartas rápido al abrir un sobre', onClick: () => scanScreen({ collection: true, portrait: true }) }, '📱 En vertical'),
       h('button', { class: 'gem small bronze', onClick: () => openPicker((card) => { addTo(lib.collection, card); save(); toast(`${displayName(card)} añadida a tu colección.`); libraryHome('coll'); }, { title: 'Añadir a la colección', confirmLabel: 'Añadir', showLands: true, price: true }) }, icon('grimoire'), 'Añadir buscando')),
-    all.length ? h('div', { class: 'lib-fbar' }, sortSel, countBtn, clearBtn) : null,
+    all.length ? h('div', { class: 'lib-fbar' }, sortSel, countBtn, clearBtn, sizeControl()) : null,
     all.length ? panel : null,
     shown,
     grid,
     !all.length ? h('p', { class: 'muted', style: { marginTop: '12px' } }, 'Tu colección está vacía. Escanea tus cartas (o crea mazos: sus cartas se añaden aquí solas).') : null);
 }
 
-/**
- * Ficha de una carta de la colección. keys: el orden de la lista que se está viendo
- * (con filtros y orden): con ‹ › (o las flechas del teclado o deslizando) se pasa a la
- * anterior / siguiente sin cerrar la ficha.
- */
+/** Ficha de una carta de la colección, en grande (keys: orden de la lista que se ve). */
 function collectionSheet(k, keys = null) {
   if (!lib.collection[k]) return;
-  keys = (keys || [k]).filter((x) => lib.collection[x]);
-  let idx = Math.max(0, keys.indexOf(k));
   let changed = false;
-  const body = h('div', { class: 'coll-sheet' });
-  const go = (d) => {
-    if (keys.length < 2) return;
-    idx = (idx + d + keys.length) % keys.length;
-    render(d);
-  };
-  function render(dir = 0) {
-    const key = keys[idx];
-    const e = lib.collection[key];
-    if (!e) { keys.splice(idx, 1); if (!keys.length) { close(); return; } idx %= keys.length; render(); return; }
-    const card = cardOfEntry(e);
-    const inDecks = lib.decks.filter((d) => d.cards[key]).map((d) => `${d.name} (${d.cards[key].n})`);
-    const setN = (n) => {
-      changed = true;
-      e.n = n;
-      if (e.n <= 0) { delete lib.collection[key]; save(); keys.splice(idx, 1); if (!keys.length) { close(); return; } idx %= keys.length; render(); return; }
-      save();
-      render();
-    };
-    clear(body).append(
-      keys.length > 1 ? h('div', { class: 'coll-nav' },
-        h('button', { class: 'act coll-prev', title: 'Anterior (←)', onClick: () => go(-1) }, '‹ Anterior'),
-        h('span', { class: 'muted' }, `${idx + 1} / ${keys.length}`),
-        h('button', { class: 'act coll-next', title: 'Siguiente (→)', onClick: () => go(1) }, 'Siguiente ›')) : null,
-      h('div', { class: 'coll-card' + (dir > 0 ? ' from-right' : dir < 0 ? ' from-left' : '') },
-        card ? cardInfo(card, [], { price: true }) : h('h3', {}, entryName(e)),
+  let close = null;
+  close = browseCards({
+    keys: keys || [k],
+    start: k,
+    exists: (key) => !!lib.collection[key],
+    onClose: () => { if (changed) libraryHome('coll'); },
+    render: (key, rerender) => {
+      const e = lib.collection[key];
+      const inDecks = lib.decks.filter((d) => d.cards[key]).map((d) => `${d.name} (${d.cards[key].n})`);
+      const setN = (n) => { changed = true; e.n = n; if (e.n <= 0) delete lib.collection[key]; save(); rerender(); };
+      return { card: cardOfEntry(e), entry: e, extra: [
         h('p', { class: 'muted' }, `Tienes ${e.n} ${e.n === 1 ? 'copia' : 'copias'}.` + (inDecks.length ? ` En tus mazos: ${inDecks.join(', ')}.` : '')),
         h('div', { class: 'row-btns' },
           h('button', { class: 'act', onClick: () => setN(e.n - 1) }, '−1'),
           h('button', { class: 'act', onClick: () => setN(e.n + 1) }, '+1'),
-          lib.decks.length ? h('button', { class: 'act primary', onClick: () => { close(); addToDeckSheet(e); } }, 'Añadir a un mazo') : null)));
-  }
-  // flechas del teclado y deslizar con el dedo
-  const onKey = (ev) => {
-    if (ev.target && /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName)) return;
-    if (ev.key === 'ArrowLeft') { ev.preventDefault(); go(-1); } else if (ev.key === 'ArrowRight') { ev.preventDefault(); go(1); }
-  };
-  let tx = null;
-  let ty = 0;
-  body.addEventListener('touchstart', (ev) => { const t = ev.touches[0]; tx = t.clientX; ty = t.clientY; }, { passive: true });
-  body.addEventListener('touchend', (ev) => {
-    if (tx == null) return;
-    const t = ev.changedTouches[0];
-    const dx = t.clientX - tx;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(t.clientY - ty)) go(dx < 0 ? 1 : -1);
-    tx = null;
+          lib.decks.length ? h('button', { class: 'act primary', onClick: () => { close(); addToDeckSheet(e); } }, 'Añadir a un mazo') : null),
+      ] };
+    },
   });
-  document.addEventListener('keydown', onKey);
-  const close = sheet(body, { onClose: () => { document.removeEventListener('keydown', onKey); if (changed) libraryHome('coll'); } });
-  render();
 }
 
 function addToDeckSheet(e) {
@@ -406,8 +458,11 @@ function addToDeckSheet(e) {
  * al mazo (o a la colección). Para varias copias: quita la carta y vuelve a ponerla
  * (o pulsa +1).
  */
-function scanScreen({ deckId = null, collection = false }) {
+function scanScreen({ deckId = null, collection = false, portrait = null }) {
   lib = load();
+  // en vertical: el móvil en una mano y la carta en la otra (se recuerda la última elección)
+  if (portrait == null) { try { portrait = localStorage.getItem('mtgvr-scan-portrait') === '1'; } catch { portrait = false; } }
+  try { localStorage.setItem('mtgvr-scan-portrait', portrait ? '1' : '0'); } catch { /* */ }
   const deck = deckId ? lib.decks.find((d) => d.id === deckId) : null;
   const store = deck ? deck.cards : lib.collection;
   const label = deck ? deck.name : 'Mi colección';
@@ -479,8 +534,18 @@ function scanScreen({ deckId = null, collection = false }) {
     if (trOff) trOff();
     if (watcher) watcher.stop();
     stopCamera();
+    if (portrait) lockOrientation('landscape');
     if (deck) deckScreen(deck.id); else libraryHome('coll');
   };
+  const orientBtn = h('button', { class: 'act small scan-orient', title: portrait ? 'Volver a la pantalla en horizontal' : 'Escanear con el móvil en vertical' },
+    portrait ? '🖥 Horizontal' : '📱 Vertical');
+  orientBtn.addEventListener('click', () => {
+    if (trOff) trOff();
+    if (watcher) watcher.stop();
+    stopCamera();
+    if (portrait) lockOrientation('landscape');
+    scanScreen({ deckId, collection, portrait: !portrait });
+  });
   const modeBtn = h('button', { class: 'act small scan-mode' });
   const paintMode = () => {
     modeBtn.textContent = free ? '🎯 Usar recuadro' : '✋ Sin recuadro';
@@ -495,11 +560,12 @@ function scanScreen({ deckId = null, collection = false }) {
     if (watcher) watcher.setFree(free);
   });
   const hint = h('p', { class: 'muted' });
-  const screen = h('div', { class: 'scan-screen' },
+  const screen = h('div', { class: 'scan-screen' + (portrait ? ' vertical' : '') },
     video, h('div', { class: 'cam-shade' }), frame, outline,
     h('div', { class: 'scan-top' },
       h('button', { class: 'rune-btn', onClick: exit }, icon('back')),
-      h('div', {}, h('b', {}, label), counter)),
+      h('div', {}, h('b', {}, label), counter),
+      orientBtn),
     h('div', { class: 'scan-side' },
       status,
       hint,
@@ -514,6 +580,13 @@ function scanScreen({ deckId = null, collection = false }) {
   clear(root).append(screen);
   paintCount();
   paintMode();
+  if (portrait) {
+    // con el móvil ya en vertical, la cámara llena la parte de arriba de la pantalla
+    const fit = () => { if (!screen.isConnected) { window.removeEventListener('resize', fit); return; } if (isPortrait()) video.dataset.fit = 'cover'; else delete video.dataset.fit; };
+    window.addEventListener('resize', fit);
+    fit();
+    lockOrientation('portrait');
+  }
 
   const region = () => {
     const v = video.getBoundingClientRect();
@@ -545,12 +618,31 @@ function scanScreen({ deckId = null, collection = false }) {
 }
 
 
+// ------------------------------------------------------------ jugar sin cámara
+/** Un mazo guardado listo para jugarlo en virtual: una carta por copia y el comandante aparte. */
+export function virtualDeckOf(id) {
+  const deck = (lib.decks || []).find((d) => d.id === id);
+  if (!deck) return null;
+  const cards = [];
+  let commander = null, missing = 0;
+  for (const [k, e] of Object.entries(deck.cards)) {
+    const card = cardOfEntry(e);
+    if (!card) { missing += e.n; continue; }
+    if (k === deck.commander) { commander = card; if (e.n > 1) for (let i = 1; i < e.n; i++) cards.push(card); continue; }
+    for (let i = 0; i < e.n; i++) cards.push(card);
+  }
+  return { id: deck.id, name: deck.name, format: deck.format, cards, commander, missing };
+}
+export const savedDecks = () => (lib.decks || []).map((d) => ({ id: d.id, name: d.name, format: d.format, n: Object.values(d.cards).reduce((a, e) => a + e.n, 0) }));
+
 // ------------------------------------------------------------ para el creador de mazos
 export const libApi = {
   get lib() { return lib; },
   reload() { lib = load(); return lib; },
   save, newDeck, addTo, keyOf, entryOf, cardOfEntry, countOf, entryName,
   deckScreen: (id) => deckScreen(id),
+  openCard: (k, keys) => collectionSheet(k, keys),
+  cardTile, target, syncCollection,
   home: (tab) => libraryHome(tab),
   get root() { return root; },
   get shell() { return shell; },

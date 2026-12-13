@@ -1656,6 +1656,13 @@ span.dc-pip { opacity: 1; width: 18px; height: 18px; cursor: default; }
 .coll-card.from-left { animation: collIn .22s ease-out; --dx: -40px; }
 @keyframes collIn { from { opacity: 0; transform: translateX(var(--dx)); } to { opacity: 1; transform: none; } }
 
+/* Mis mazos: secciones Commander / Modern */
+.lib-dsec + .lib-dsec { margin-top: 18px; padding-top: 12px; border-top: 1px solid rgba(120, 80, 30, .35); }
+.lib-dsec-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; color: #3a2414; font-family: var(--title); }
+.lib-dsec-title svg { width: 20px; height: 20px; align-self: center; }
+.lib-dsec-n { font-size: .8em; color: #6a4a1e; }
+.lib-dsec-title small { font-family: var(--ui); font-size: 12px; margin-left: 6px; }
+
 /* ---------- biblioteca: aprovechar toda la pantalla y ver las cartas en grande ---------- */
 .book { --tile: 96px; }
 .book[data-size='s'] { --tile: 76px; }

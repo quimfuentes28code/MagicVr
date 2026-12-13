@@ -20,6 +20,7 @@ import { priceWithLink, valueLine } from './price.js';
 import { createTranslator, translatorControls } from './translator.js';
 import { getPrice, getPrices, printIdOf, euros, PRICE_NOTE, entryUnit, foilCount, unitPrices } from '../prices.js';
 import { SORTS, TYPES, COLORS, CMCS, PRICES, emptyFilter, activeCount, applyFilter } from '../libfilter.js';
+import { startRescan, claim, unclaim, missingOf as rescanMissing, summary as rescanSummary, removeMissing } from '../rescan.js';
 
 const KEY = 'mtgvr-library';
 
@@ -423,6 +424,7 @@ function collectionView() {
     h('div', { class: 'lib-actions' },
       h('button', { class: 'gem small', onClick: () => scanScreen({ collection: true }) }, icon('eye'), 'Escanear cartas'),
       h('button', { class: 'gem small bronze', title: 'Escanear con el móvil en vertical: para añadir cartas rápido al abrir un sobre', onClick: () => scanScreen({ collection: true, portrait: true }) }, '📱 En vertical'),
+      all.length ? h('button', { class: 'gem small bronze', title: 'Vuelve a pasar todas tus cartas: las que ya tienes se quedan igual, se añaden las nuevas y te digo las que faltan', onClick: () => rescanStart() }, loadRescan() ? '🔄 Seguir reescaneo' : '🔄 Reescanear') : null,
       h('button', { class: 'gem small bronze', onClick: () => openPicker((card) => { addTo(lib.collection, card); save(); toast(`${displayName(card)} añadida a tu colección.`); libraryHome('coll'); }, { title: 'Añadir a la colección', confirmLabel: 'Añadir', showLands: true, price: true }) }, icon('grimoire'), 'Añadir buscando')),
     all.length ? h('div', { class: 'lib-fbar' }, sortSel, countBtn, clearBtn, sizeControl()) : null,
     all.length ? panel : null,
@@ -487,14 +489,73 @@ function addToDeckSheet(e) {
  * al mazo (o a la colección). Para varias copias: quita la carta y vuelve a ponerla
  * (o pulsa +1).
  */
-function scanScreen({ deckId = null, collection = false, portrait = null }) {
+// ------------------------------------------------------------ reescaneo
+// Se guarda en el dispositivo para poder seguir otro día (1000 cartas no se pasan de golpe).
+const RS_KEY = 'mtgvr-rescan';
+function loadRescan() { try { const v = JSON.parse(localStorage.getItem(RS_KEY) || 'null'); return v && v.base ? v : null; } catch { return null; } }
+function saveRescan(st) { try { if (st) localStorage.setItem(RS_KEY, JSON.stringify(st)); else localStorage.removeItem(RS_KEY); } catch { /* */ } }
+
+/** Botón «Reescanear»: empieza uno nuevo o sigue el que quedó a medias. */
+function rescanStart(portrait = false) {
+  const old = loadRescan();
+  if (!old) { const st = startRescan(lib.collection); saveRescan(st); scanScreen({ collection: true, portrait, rescan: st }); return; }
+  const s = rescanSummary(old, lib.collection);
+  const close = sheet(h('div', {},
+    h('h3', {}, '🔄 Reescaneo a medias'),
+    h('p', {}, `Tienes un reescaneo empezado el ${new Date(old.t).toLocaleDateString('es-ES')}: ${s.scanned} cartas escaneadas (${s.already} ya las tenías, ${s.added} nuevas).`),
+    h('div', { class: 'actions' },
+      h('button', { class: 'act primary', onClick: () => { close(); scanScreen({ collection: true, portrait, rescan: old }); } }, 'Seguir donde lo dejé'),
+      h('button', { class: 'act', onClick: () => { close(); rescanReport(old); } }, 'Ver el resultado'),
+      h('button', { class: 'act', onClick: () => { close(); const st = startRescan(lib.collection); saveRescan(st); scanScreen({ collection: true, portrait, rescan: st }); } }, 'Empezar de nuevo'))));
+}
+
+/** Resultado: cuántas has pasado, cuántas son nuevas y cuáles de antes no han aparecido. */
+function rescanReport(st) {
+  lib = load();
+  const s = rescanSummary(st, lib.collection);
+  const miss = rescanMissing(st, lib.collection);
+  const MAX = 300;
+  const list = h('div', { class: 'rs-list' }, miss.slice(0, MAX).map((m) => {
+    const e = lib.collection[m.key];
+    if (!e) return null;
+    return h('button', { class: 'rs-item', onClick: () => collectionSheet(m.key, miss.map((x) => x.key)) },
+      e.image ? h('img', { src: e.image.replace('/normal/', '/small/'), alt: '', loading: 'lazy' }) : h('span', { class: 'rs-noimg' }),
+      h('span', { class: 'rs-name' }, entryName(e)),
+      h('small', { class: 'muted' }, m.seen ? `tenías ${m.had} · escaneada${m.seen > 1 ? 's' : ''} ${m.seen}` : m.had > 1 ? `tenías ${m.had}` : 'no ha aparecido'));
+  }));
+  const close = sheet(h('div', { class: 'rs-report' },
+    h('h3', {}, '🔄 Resultado del reescaneo'),
+    h('div', { class: 'rs-nums' },
+      h('div', {}, h('b', {}, s.scanned), h('span', {}, 'escaneadas')),
+      h('div', {}, h('b', {}, s.already), h('span', {}, 'ya las tenías')),
+      h('div', { class: 'good' }, h('b', {}, s.added), h('span', {}, 'nuevas añadidas')),
+      h('div', { class: s.missing ? 'bad' : 'good' }, h('b', {}, s.missing), h('span', {}, 'te faltan'))),
+    h('p', {}, `Antes tenías ${s.before} cartas y has escaneado ${s.scanned}. ` + (s.missing
+      ? `Estas ${s.missing === 1 ? 'carta no ha aparecido' : `${s.missing} cartas (${s.missingDistinct} distintas) no han aparecido`} en el reescaneo:`
+      : 'Han aparecido todas las que tenías. ✔')),
+    s.missing ? list : null,
+    miss.length > MAX ? h('p', { class: 'muted' }, `Y ${miss.length - MAX} más.`) : null,
+    h('div', { class: 'actions' },
+      h('button', { class: 'act primary', onClick: () => { close(); scanScreen({ collection: true, rescan: st }); } }, 'Seguir reescaneando'),
+      s.missing ? h('button', { class: 'act danger', onClick: () => {
+        if (!confirm(`¿Quitar de tu colección las ${s.missing} cartas que no han aparecido? Tus mazos no cambian.`)) return;
+        const n = removeMissing(st, lib.collection);
+        save(); saveRescan(null); close(); libraryHome('coll');
+        toast(`Quitadas ${n} cartas de tu colección.`);
+      } }, 'Quitar las que faltan') : null,
+      h('button', { class: 'act', onClick: () => { saveRescan(null); close(); libraryHome('coll'); toast('Reescaneo terminado. Tu colección se queda como está.'); } }, 'Terminar y dejarlo así')),
+    h('small', { class: 'muted' }, 'Si cierras esta ventana, el reescaneo se guarda y puedes seguirlo luego con «🔄 Reescanear».')));
+}
+
+function scanScreen({ deckId = null, collection = false, portrait = null, rescan = null }) {
   lib = load();
   // en vertical: el móvil en una mano y la carta en la otra (se recuerda la última elección)
   if (portrait == null) { try { portrait = localStorage.getItem('mtgvr-scan-portrait') === '1'; } catch { portrait = false; } }
   try { localStorage.setItem('mtgvr-scan-portrait', portrait ? '1' : '0'); } catch { /* */ }
   const deck = deckId ? lib.decks.find((d) => d.id === deckId) : null;
   const store = deck ? deck.cards : lib.collection;
-  const label = deck ? deck.name : 'Mi colección';
+  const rs = deck ? null : rescan;
+  const label = deck ? deck.name : rs ? 'Reescaneo de tu colección' : 'Mi colección';
   const video = h('video', { class: 'cam scan-cam', autoplay: true, muted: true, playsinline: true });
   const frame = h('div', { class: 'scan-frame' }, h('i', { class: 'c1' }), h('i', { class: 'c2' }), h('i', { class: 'c3' }), h('i', { class: 'c4' }));
   const status = h('div', { class: 'scan-status' }, 'Despertando el ojo arcano…');
@@ -510,6 +571,7 @@ function scanScreen({ deckId = null, collection = false, portrait = null }) {
   const history = []; // [{ k, name }]
   const paintCount = () => {
     const n = countOf(store);
+    if (rs) { const r = rescanSummary(rs); counter.textContent = `${r.scanned} escaneadas · ${r.already} ya las tenías · ${r.added} nuevas`; return; }
     counter.textContent = deck ? `${n}/${target(deck)} cartas` : `${n} cartas en tu colección`;
   };
   const paintRecent = () => {
@@ -518,38 +580,59 @@ function scanScreen({ deckId = null, collection = false, portrait = null }) {
     clear(recent).append(...keys.map((k, i) => {
       const e = store[k];
       if (!e) return null;
+      const lastH = rs ? [...history].reverse().find((x) => x.k === k) : null;
       return h('div', { class: 'scan-item' + (i === 0 ? ' last' : '') },
         e.image ? h('img', { src: e.image.replace('/normal/', '/small/'), alt: '' }) : null,
-        h('span', {}, entryName(e), e.n > 1 ? h('b', {}, ' ×' + e.n) : null, foilCount(e) ? h('b', { class: 'foil-mark' }, ' ✨' + (foilCount(e) < e.n ? foilCount(e) : '')) : null),
+        h('span', {}, entryName(e), lastH ? h('small', { class: 'rs-tag' + (lastH.old ? '' : ' new') }, lastH.old ? ` ya la tenías (${rs.claimed[k] || 0}/${rs.base[k] ? rs.base[k].n : 0})` : ' nueva') : null, !rs && e.n > 1 ? h('b', {}, ' ×' + e.n) : null, foilCount(e) ? h('b', { class: 'foil-mark' }, ' ✨' + (foilCount(e) < e.n ? foilCount(e) : '')) : null),
         priceWithLink(e),
         i === 0 ? h('button', { class: 'act small', onClick: () => { addCard(cardOfEntry(e) || e, true); } }, '+1') : null);
     }));
   };
-  const addCard = (card, manual = false) => {
-    const isFoil = !deck && scanFoil;
-    const k = addTo(store, card, 1, isFoil);
-    if (deck) syncCollection(deck, k);
-    save();
-    history.push({ k, foil: isFoil });
-    const hk = history[history.length - 1];
-    getPrice(store[k]).then((p) => { const u = unitPrices(p); const v = isFoil ? u.foil : u.normal; hk.v = v != null ? v : 0; paintValue(); });
+  const flash = () => {
     sfx('play');
     buzz(30);
     frame.classList.remove('flash');
     void frame.offsetWidth;
     frame.classList.add('flash');
+  };
+  const addCard = (card, manual = false) => {
+    // reescaneo: si quedaba una copia de antes sin marcar, se marca y no se añade nada
+    if (rs) {
+      const e0 = entryOf(card);
+      const had = claim(rs, keyOf(e0), e0.id);
+      if (had) {
+        history.push({ k: had, old: true });
+        saveRescan(rs);
+        flash();
+        paintCount();
+        paintRecent();
+        if (!manual) status.textContent = `Ya la tenías: ${displayName(card)}. Pon la siguiente.`;
+        return;
+      }
+    }
+    const isFoil = !deck && scanFoil;
+    const k = addTo(store, card, 1, isFoil);
+    if (deck) syncCollection(deck, k);
+    save();
+    history.push({ k, foil: isFoil, new: !!rs });
+    if (rs) { rs.added += 1; saveRescan(rs); }
+    const hk = history[history.length - 1];
+    getPrice(store[k]).then((p) => { const u = unitPrices(p); const v = isFoil ? u.foil : u.normal; hk.v = v != null ? v : 0; paintValue(); });
+    flash();
     paintCount();
     paintRecent();
-    if (!manual) status.textContent = `Añadida: ${displayName(card)}. Quítala y pon la siguiente.`;
+    if (!manual) status.textContent = rs ? `Nueva: ${displayName(card)}. Añadida a tu colección.` : `Añadida: ${displayName(card)}. Quítala y pon la siguiente.`;
   };
   const sessionValue = h('div', { class: 'scan-value', title: PRICE_NOTE });
   const paintValue = () => {
     const sum = history.reduce((a, x) => a + (x.v || 0), 0);
-    sessionValue.textContent = history.length ? `💶 Valor de lo añadido ahora: ${euros(sum)}` : '';
+    sessionValue.textContent = history.some((x) => !x.old) ? `💶 Valor de lo añadido ahora: ${euros(sum)}` : '';
   };
   const undo = () => {
     const last = history.pop();
+    if (last && last.old) { unclaim(rs, last.k); saveRescan(rs); paintCount(); paintRecent(); toast('Deshecho.'); return; }
     if (!last || !store[last.k]) return;
+    if (last.new && rs) { rs.added = Math.max(0, rs.added - 1); saveRescan(rs); }
     store[last.k].n -= 1;
     if (last.foil && store[last.k].foil) store[last.k].foil -= 1;
     if (store[last.k].n <= 0) delete store[last.k];
@@ -568,6 +651,7 @@ function scanScreen({ deckId = null, collection = false, portrait = null }) {
     stopCamera();
     if (portrait) lockOrientation('landscape');
     if (deck) deckScreen(deck.id); else libraryHome('coll');
+    if (rs) rescanReport(rs);
   };
   const orientBtn = h('button', { class: 'act small scan-orient', title: portrait ? 'Volver a la pantalla en horizontal' : 'Escanear con el móvil en vertical' },
     portrait ? '🖥 Horizontal' : '📱 Vertical');
@@ -576,14 +660,14 @@ function scanScreen({ deckId = null, collection = false, portrait = null }) {
     if (watcher) watcher.stop();
     stopCamera();
     if (portrait) lockOrientation('landscape');
-    scanScreen({ deckId, collection, portrait: !portrait });
+    scanScreen({ deckId, collection, portrait: !portrait, rescan: rs });
   });
   const modeBtn = h('button', { class: 'act small scan-mode' });
   const paintMode = () => {
     modeBtn.textContent = free ? '🎯 Usar recuadro' : '✋ Sin recuadro';
     modeBtn.title = free ? 'Leer sólo lo que esté dentro del recuadro' : 'Detectar la carta en cualquier parte de la imagen';
     screen.classList.toggle('free', free);
-    hint.textContent = free ? 'Enseña las cartas a la cámara una a una, como te sea cómodo: no hace falta centrarlas ni ponerlas rectas. Para otra copia de la misma carta, quítala y vuelve a ponerla.' : 'Pon las cartas en el recuadro una a una. Para otra copia de la misma carta, quítala y vuelve a ponerla.';
+    hint.textContent = (rs ? 'Reescaneo: pasa todas tus cartas. Las que ya tenías no se suman; sólo se añaden las nuevas. Al acabar te digo cuáles faltan. ' : '') + (free ? 'Enseña las cartas a la cámara una a una, como te sea cómodo: no hace falta centrarlas ni ponerlas rectas. Para otra copia de la misma carta, quítala y vuelve a ponerla.' : 'Pon las cartas en el recuadro una a una. Para otra copia de la misma carta, quítala y vuelve a ponerla.');
   };
   modeBtn.addEventListener('click', () => {
     free = !free;

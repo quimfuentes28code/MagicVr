@@ -5,7 +5,7 @@ import { createTranslator } from './translator.js';
 import { createDiorama } from './diorama.js';
 import { createVirtualDeck } from './virtualdeck.js';
 import { applyPlaymat } from './playmat.js';
-import { h, clear, append, sheet, toast, burst, floatText } from './dom.js';
+import { h, clear, append, sheet, toast, burst, floatText, setText } from './dom.js';
 import { cardFace, cardInfo } from './cardview.js';
 import { icon } from './icons.js';
 import { openPicker } from './picker.js';
@@ -568,9 +568,9 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
     const fitBtn = h('button', { class: 'act primary card-fit-btn', onClick: async () => {
       if (fitBtn.disabled) return;
       fitBtn.disabled = true;
-      fitBtn.textContent = '🔎 Buscando tu carta…';
+      setText(fitBtn, '🔎 Buscando tu carta…');
       let f = null;
-      try { f = await fitSummonToCard(); } finally { fitBtn.disabled = false; fitBtn.textContent = '🃏 Adaptar el círculo a mi carta'; }
+      try { f = await fitSummonToCard(); } finally { fitBtn.disabled = false; setText(fitBtn, '🃏 Adaptar el círculo a mi carta'); }
       if (!f) {
         toast('No encuentro ninguna carta cerca del círculo. Pon una carta de referencia (boca arriba o boca abajo) dentro o cerca del círculo, con buena luz, y vuelve a pulsar.', 'warn', 6000);
         return;
@@ -2232,7 +2232,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
     if (!c) { if (el) el.remove(); return; }
     const left = Math.max(0, Math.ceil((c.deadline - Date.now()) / 1000));
     if (el) {
-      el.textContent = `⏳ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      setText(el, `⏳ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
       el.classList.toggle('low', left <= 15);
     } else render(S());
     // el anfitrión pasa el turno de quien se queda sin tiempo

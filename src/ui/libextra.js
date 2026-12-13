@@ -5,7 +5,7 @@
 //   🎲 Probar el mazo: robar una mano inicial, mulligan y robar turno a turno.
 //   📥 Importar un mazo pegando su lista (Arena, Moxfield, Archidekt…).
 
-import { h, clear, sheet, toast, manaColor } from './dom.js';
+import { h, clear, sheet, toast, manaColor, setText } from './dom.js';
 import { libApi as L } from './library.js';
 import { getPrices, getPrintInfo, getSets, printIdOf, mainPrice, euros, entryValue, entryUnit, foilCount } from '../prices.js';
 import { cmSearch } from './price.js';
@@ -234,8 +234,8 @@ export function importDialog() {
       const d = await deckFromUrl(url);
       area.value = d.cards.map((c) => `${c.n} ${c.name}${c.cmd ? ' *CMDR*' : ''}`).join('\n');
       if (d.name) name.value = d.name.slice(0, 40);
-      msg.textContent = `✔ ${d.cards.reduce((a, c) => a + c.n, 0)} cartas traídas de ${d.site}${d.format === 'commander' ? ' (Commander)' : ''}. Revisa la lista y pulsa «Importar».`;
-    } catch (e) { msg.textContent = '⚠ ' + e.message; }
+      setText(msg, `✔ ${d.cards.reduce((a, c) => a + c.n, 0)} cartas traídas de ${d.site}${d.format === 'commander' ? ' (Commander)' : ''}. Revisa la lista y pulsa «Importar».`);
+    } catch (e) { setText(msg, '⚠ ' + e.message); }
     fetchBtn.disabled = false;
   }
   link.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); bring(); } });

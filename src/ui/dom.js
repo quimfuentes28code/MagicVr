@@ -1,4 +1,5 @@
 import { lowFx, pref } from '../settings.js';
+import { hasEmoji, iconize, stripEmoji } from './icons.js';
 // Pequeñas utilidades de DOM (sin frameworks).
 
 export function h(tag, props = {}, ...kids) {
@@ -24,8 +25,18 @@ export function h(tag, props = {}, ...kids) {
 export function append(el, kids) {
   for (const k of kids.flat(Infinity)) {
     if (k == null || k === false) continue;
-    el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+    if (k instanceof Node) { el.append(k); continue; }
+    const str = String(k);
+    if (!hasEmoji(str)) el.append(str);
+    else if (/^(OPTION|TEXTAREA|TITLE)$/.test(el.tagName)) el.append(stripEmoji(str));
+    else el.append(...iconize(str));
   }
+}
+
+/** Cambia el texto de un elemento (como textContent, pero con iconos en vez de emoticonos). */
+export function setText(el, str) {
+  while (el.firstChild) el.firstChild.remove();
+  append(el, [str]);
 }
 
 /** Vacía un elemento. Devuelve un objeto con append() que ignora null/false. */

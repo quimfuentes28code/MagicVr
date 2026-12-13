@@ -1,5 +1,5 @@
 // Etiquetas de precio (Cardmarket vía Scryfall) para la biblioteca y las fichas.
-import { h, clear } from './dom.js';
+import { h, clear, setText } from './dom.js';
 const isNative = () => !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
 import { getPrice, getPrices, printIdOf, mainPrice, euros, PRICE_NOTE, foilCount, entryValue } from '../prices.js';
 
@@ -68,14 +68,14 @@ export function valueLine(entries, label = 'Valor estimado') {
   const el = h('span', { class: 'price-total', title: PRICE_NOTE }, `💶 ${label}: calculando…`);
   if (!entries.length) { el.textContent = ''; return el; }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) { el.textContent = ''; return el; }
-  getPrices(entries, (f) => { el.textContent = `💶 ${label}: calculando… ${Math.round(f * 100)}%`; }).then((map) => {
+  getPrices(entries, (f) => { setText(el, `💶 ${label}: calculando… ${Math.round(f * 100)}%`); }).then((map) => {
     let sum = 0; let known = 0; let n = 0;
     for (const e of entries) {
       n += e.n || 1;
       const v = entryValue(e, map.get(printIdOf(e)));
       if (v != null) { sum += v; known += e.n || 1; }
     }
-    el.textContent = `💶 ${label}: ${euros(sum)}` + (known < n ? ` (${known} de ${n} cartas con precio)` : '');
+    setText(el, `💶 ${label}: ${euros(sum)}` + (known < n ? ` (${known} de ${n} cartas con precio)` : ''));
   });
   return el;
 }

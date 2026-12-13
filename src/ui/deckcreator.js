@@ -5,7 +5,7 @@
 //   🛠 Construirlo yo: vas añadiendo cartas de tu colección con estadísticas en
 //      directo, sugerencias y un botón para completar lo que falte.
 
-import { h, clear, sheet, toast, manaColor } from './dom.js';
+import { h, clear, sheet, toast, manaColor, setText } from './dom.js';
 import { icon } from './icons.js';
 import { cardInfo } from './cardview.js';
 import { cardDbReady, loadCardDb, cardByName, searchNames } from '../carddb.js';
@@ -540,7 +540,7 @@ export async function openReview(input, pool, onApply) {
     r.synergies.length ? [h('b', {}, '🔗 Cartas que se potencian'), h('ul', {}, r.synergies.map((x) => h('li', {}, h('strong', {}, x.cards.join(' + ')), ': ', x.why)))] : null,
     [h('b', {}, '🔄 Cambios con cartas de tu colección'),
       r.swaps.length ? h('div', { class: 'dc-swaps' }, r.swaps.map((sw) => {
-        const btn = onApply ? h('button', { class: 'act small primary', onClick: () => { if (applied.has(sw.in)) return; applied.add(sw.in); onApply(sw); btn.textContent = '✔ Hecho'; btn.disabled = true; } }, 'Aplicar') : null;
+        const btn = onApply ? h('button', { class: 'act small primary', onClick: () => { if (applied.has(sw.in)) return; applied.add(sw.in); onApply(sw); setText(btn, '✔ Hecho'); btn.disabled = true; } }, 'Aplicar') : null;
         return h('div', { class: 'dc-swap' }, h('p', {}, '➖ ', h('strong', {}, nameOf(sw.outCard)), '  ➕ ', h('strong', {}, nameOf(sw.inCard))), sw.why ? h('small', {}, sw.why) : null, btn);
       })) : h('p', { class: 'muted' }, 'No propone cambios: con tu colección, el mazo ya está bien montado.')],
     list('🎯 Cómo jugarlo', r.tips),

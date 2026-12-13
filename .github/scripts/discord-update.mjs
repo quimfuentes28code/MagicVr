@@ -1,9 +1,10 @@
-// Publica en el canal #actualizaciones de Discord el PR que se acaba de fusionar en main.
-// Lo lanza .github/workflows/discord-updates.yml. Datos por variables de entorno:
-//   DISCORD_WEBHOOK_URL  webhook del canal (secreto del repo)
-//   PR_TITLE, PR_BODY, PR_URL, PR_NUMBER
+// Anuncia las actualizaciones de la app en el canal de Discord (webhook).
+// Dos modos (los lanzan los workflows de .github/workflows):
+//   · normal:   el PR que se acaba de fusionar en main (PR_NUMBER).
+//   · historial (--historial): todos los PR ya fusionados en main, del más antiguo al más nuevo.
+// Variables: DISCORD_WEBHOOK_URL (secreto), GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUMBER.
 
-const { DISCORD_WEBHOOK_URL, PR_TITLE = '', PR_BODY = '', PR_URL = '', PR_NUMBER = '' } = process.env;
+const { DISCORD_WEBHOOK_URL, GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUMBER } = process.env;
 
 /** Deja sólo lo que interesa al jugador: quita la firma, la sección de pruebas y los títulos. */
 export function cleanBody(body) {
@@ -16,19 +17,73 @@ export function cleanBody(body) {
   return text.length > 3800 ? text.slice(0, 3800).trimEnd() + '…' : text;
 }
 
-export function buildMessage({ title, body, url, number }) {
+/** Un PR que sólo toca .github/ (automatismos del repo) no es una actualización de la app. */
+export function isAppUpdate(files) {
+  return files.length === 0 || files.some((f) => !f.startsWith('.github/'));
+}
+
+export function buildMessage({ title, body, number, mergedAt }) {
   return {
     username: 'Invoka AR',
     allowed_mentions: { parse: [] },
     embeds: [{
       title: `🆕 ${title}`.slice(0, 256),
-      url: url || undefined,
       description: cleanBody(body) || 'Nueva actualización disponible.',
       color: 0x8b5cf6,
       footer: { text: number ? `Actualización #${number}` : 'Actualización' },
-      timestamp: new Date().toISOString(),
+      timestamp: mergedAt || new Date().toISOString(),
     }],
   };
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function gh(path) {
+  const res = await fetch(`https://api.github.com/repos/${GITHUB_REPOSITORY}/${path}`, {
+    headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: 'application/vnd.github+json' },
+  });
+  if (!res.ok) throw new Error(`GitHub ${res.status} en ${path}`);
+  return res.json();
+}
+
+async function changedFiles(number) {
+  const files = [];
+  for (let page = 1; ; page++) {
+    const batch = await gh(`pulls/${number}/files?per_page=100&page=${page}`);
+    files.push(...batch.map((f) => f.filename));
+    if (batch.length < 100) return files;
+  }
+}
+
+async function mergedPulls() {
+  const pulls = [];
+  for (let page = 1; ; page++) {
+    const batch = await gh(`pulls?state=closed&base=main&sort=created&direction=asc&per_page=100&page=${page}`);
+    pulls.push(...batch.filter((p) => p.merged_at));
+    if (batch.length < 100) break;
+  }
+  return pulls.sort((a, b) => a.merged_at.localeCompare(b.merged_at));
+}
+
+async function post(pr) {
+  if (!isAppUpdate(await changedFiles(pr.number))) {
+    console.log(`#${pr.number} sólo toca .github/: no se anuncia.`);
+    return;
+  }
+  const payload = buildMessage({ title: pr.title, body: pr.body, number: pr.number, mergedAt: pr.merged_at });
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const res = await fetch(`${DISCORD_WEBHOOK_URL}?wait=true`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    if (res.ok) { console.log(`Publicada #${pr.number}: ${pr.title}`); return; }
+    if (res.status === 429) {                                          // límite de Discord: esperar lo que pide
+      const { retry_after = 2 } = await res.json().catch(() => ({}));
+      await sleep(Math.ceil(retry_after * 1000) + 250);
+      continue;
+    }
+    throw new Error(`Discord respondió ${res.status}: ${await res.text()}`);
+  }
+  throw new Error(`Discord no aceptó #${pr.number} tras varios intentos`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -36,14 +91,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log('Sin DISCORD_WEBHOOK_URL: no se publica nada.');
     process.exit(0);
   }
-  const res = await fetch(DISCORD_WEBHOOK_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(buildMessage({ title: PR_TITLE, body: PR_BODY, url: PR_URL, number: PR_NUMBER })),
-  });
-  if (!res.ok) {
-    console.error(`Discord respondió ${res.status}: ${await res.text()}`);
-    process.exit(1);
+  if (process.argv.includes('--historial')) {
+    const pulls = await mergedPulls();
+    console.log(`Publicando ${pulls.length} actualizaciones…`);
+    for (const pr of pulls) { await post(pr); await sleep(2500); }
+  } else {
+    await post(await gh(`pulls/${PR_NUMBER}`));
   }
-  console.log(`Publicado en Discord: ${PR_TITLE}`);
 }

@@ -22,6 +22,7 @@ import { startMusic, musicOn, setMusic, setMusicTrack } from './ui/music.js';
 import { openLibrary, onLibrarySave, virtualDeckOf, savedDecks, getProgress, setProgress, libTab } from './ui/library.js';
 import { CAMPAIGN, CAMPAIGN_LEN, unlocked, campaignResult, gameResult } from './progress.js';
 import { homeScreen, pathScreen, playScreen, coin, LOCK_MSG, hubScreen } from './ui/home.js';
+import { shopScreen } from './ui/shop.js';
 import { PLAYMATS, setCustomPlaymat } from './ui/playmat.js';
 import { setPref } from './settings.js';
 import { accountsEnabled, initAccount, currentUser, onAccountChange, pushLibrary, rankedStart, rankedReport, rankedMatch, queueJoin, queueTake, queueLeave, refreshProfile } from './account.js';
@@ -234,7 +235,7 @@ function navGo(id) {
   if (id === 'path') return pathScreen(app, hubActions());
   if (!unlocked(p)) { toast(LOCK_MSG(p), 'info'); return; }
   if (id === 'play') return playScreen(app, hubActions());
-  if (id === 'shop') return toast('La tienda de sobres llega muy pronto: ve ahorrando oro.', 'info');
+  if (id === 'shop') return shopScreen(app, hubActions());
 }
 /** Marco de la biblioteca con la nueva interfaz: barra arriba y fondo pintado. */
 function libShell(title, onBack, ...kids) {
@@ -250,6 +251,7 @@ function libShell(title, onBack, ...kids) {
   });
 }
 window.addEventListener('invoka:nav', (e) => navGo(e.detail));
+window.addEventListener('invoka:virtual', () => openLibrary({ app, subScreen: libShell, onBack: menu, tab: 'coll', kind: 'virt' }));
 
 /** Sin cuentas: tu nombre de Planeswalker. */
 function nameSheet() {

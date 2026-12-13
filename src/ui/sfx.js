@@ -133,6 +133,11 @@ const SOUNDS = {
   win: () => { [523, 659, 784, 1046].forEach((f, i) => tone(f, { t: i * 0.14, dur: 0.5, type: 'triangle', vol: 0.12 })); },
   lose: () => { [392, 330, 262].forEach((f, i) => tone(f, { t: i * 0.2, dur: 0.5, type: 'sawtooth', vol: 0.06 })); },
   emote: () => { tone(988, { dur: 0.12, vol: 0.08 }); tone(1319, { t: 0.08, dur: 0.15, vol: 0.06 }); },
+  tear: () => { noise({ dur: 0.45, vol: 0.14, from: 3500, to: 900 }); noise({ t: 0.18, dur: 0.3, vol: 0.1, from: 5000, to: 1500 }); },
+  deal: () => { for (let i = 0; i < 8; i++) noise({ t: i * 0.05, dur: 0.04, vol: 0.05, from: 2600, to: 1400 }); },
+  flip: () => noise({ dur: 0.07, vol: 0.07, from: 2200, to: 900 }),
+  rare: () => { noise({ dur: 0.07, vol: 0.07, from: 2200, to: 900 }); [784, 988, 1175].forEach((f, i) => tone(f, { t: 0.05 + i * 0.08, dur: 0.5, type: 'triangle', vol: 0.08 })); },
+  mythic: () => { noise({ dur: 0.07, vol: 0.07, from: 2200, to: 900 }); tone(110, { dur: 0.9, type: 'sawtooth', vol: 0.05, slide: 1.5 }); [659, 880, 1109, 1319, 1760].forEach((f, i) => tone(f, { t: 0.08 + i * 0.09, dur: 0.7, type: 'triangle', vol: 0.08 })); },
   dice: () => { for (let i = 0; i < 6; i++) noise({ t: i * 0.07, dur: 0.05, vol: 0.08, from: 2000, to: 800 }); },
 };
 

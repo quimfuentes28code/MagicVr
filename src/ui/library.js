@@ -145,30 +145,39 @@ function libraryHome(tab = 'decks') {
   clear(root).append(shell('Biblioteca', goBack, h('div', { class: 'book' }, tabs, body)));
 }
 
+// Mis mazos en dos secciones: Commander (100 cartas) y Modern (60 cartas, el formato «Duelo» de la partida).
+const FORMAT_LABEL = { commander: 'Commander', '1v1': 'Modern' };
 function decksView() {
-  const tiles = lib.decks.map((d) => {
+  const tile = (d) => {
     const n = countOf(d.cards);
     const cover = (d.commander && d.cards[d.commander]) || Object.values(d.cards)[0];
     return h('button', { class: 'lib-deck', onClick: () => deckScreen(d.id) },
       h('div', { class: 'lib-cover', style: cover && cover.image ? { backgroundImage: `url(${cover.image.replace('/normal/', '/art_crop/')})` } : {} }),
       h('div', { class: 'lib-deck-info' },
         h('b', {}, d.name),
-        h('span', {}, `${d.format === 'commander' ? 'Commander' : 'Duelo'} · ${n}/${target(d)} cartas`),
+        h('span', {}, `${FORMAT_LABEL[d.format] || 'Modern'} · ${n}/${target(d)} cartas`),
         pips(deckColors(d))));
-  });
+  };
+  const section = (format, title, sub, ico) => {
+    const list = lib.decks.filter((d) => (format === 'commander' ? d.format === 'commander' : d.format !== 'commander'));
+    return h('section', { class: 'lib-dsec' },
+      h('h3', { class: 'lib-dsec-title' }, icon(ico), ` ${title} `, h('span', { class: 'lib-dsec-n' }, `(${list.length})`), h('small', { class: 'muted' }, sub)),
+      h('div', { class: 'lib-decks' },
+        h('button', { class: 'lib-deck lib-new', onClick: () => createDeckDialog(format) }, h('span', { class: 'plus' }, '+'), h('b', {}, `Nuevo mazo de ${title}`), h('span', {}, 'Escanea tus cartas una a una')),
+        ...list.map(tile)));
+  };
   return h('div', { class: 'deck-view parchment' },
-    h('div', { class: 'lib-decks' },
-      h('button', { class: 'lib-deck lib-new', onClick: createDeckDialog }, h('span', { class: 'plus' }, '+'), h('b', {}, 'Nuevo mazo'), h('span', {}, 'Escanea tus cartas una a una')),
-      ...tiles),
+    section('commander', 'Commander', '100 cartas, una copia de cada', 'crown'),
+    section('1v1', 'Modern', '60 cartas, hasta 4 copias', 'swords'),
     !lib.decks.length ? h('p', { class: 'muted', style: { marginTop: '12px' } }, 'Aún no tienes mazos. Crea uno y ve poniendo tus cartas en el círculo: cada carta reconocida se añade sola.') : null);
 }
 
-function createDeckDialog() {
-  let format = '1v1';
+function createDeckDialog(initial = '1v1') {
+  let format = initial;
   const name = h('input', { class: 'field-input', placeholder: 'Nombre del mazo', maxLength: 40, value: `Mazo ${lib.decks.length + 1}` });
   const segs = h('div', { class: 'seg' });
   const paint = () => clear(segs).append(
-    h('button', { class: 'sigil-opt' + (format === '1v1' ? ' on' : ''), onClick: () => { format = '1v1'; paint(); } }, icon('swords'), 'Duelo (60)'),
+    h('button', { class: 'sigil-opt' + (format === '1v1' ? ' on' : ''), onClick: () => { format = '1v1'; paint(); } }, icon('swords'), 'Modern (60)'),
     h('button', { class: 'sigil-opt' + (format === 'commander' ? ' on' : ''), onClick: () => { format = 'commander'; paint(); } }, icon('crown'), 'Commander (100)'));
   paint();
   const close = sheet(h('div', {},
@@ -221,7 +230,7 @@ function deckOptions(deck) {
     h('h3', {}, deck.name),
     h('div', { class: 'actions' },
       h('button', { class: 'act', onClick: () => { deck.format = deck.format === 'commander' ? '1v1' : 'commander'; if (deck.format !== 'commander') deck.commander = null; save(); close(); deckScreen(deck.id); } },
-        deck.format === 'commander' ? 'Cambiar a Duelo (60 cartas)' : 'Cambiar a Commander (100 cartas)'),
+        deck.format === 'commander' ? 'Cambiar a Modern (60 cartas)' : 'Cambiar a Commander (100 cartas)'),
       h('button', { class: 'act', onClick: () => { const copy = JSON.parse(JSON.stringify(deck)); copy.id = Date.now().toString(36); copy.name = deck.name + ' (copia)'; lib.decks.unshift(copy); save(); close(); deckScreen(copy.id); } }, 'Duplicar mazo'),
       h('button', { class: 'act', onClick: () => { close(); exportDeck(deck); } }, 'Copiar lista de cartas'),
       h('button', { class: 'act danger', onClick: () => { if (!confirm(`¿Borrar el mazo «${deck.name}»? Las cartas siguen en tu colección.`)) return; lib.decks = lib.decks.filter((d) => d.id !== deck.id); lib.deleted = [...(lib.deleted || []), deck.id].slice(-200); save(); close(); libraryHome('decks'); } }, 'Borrar mazo'))));

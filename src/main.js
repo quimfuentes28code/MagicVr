@@ -19,9 +19,9 @@ import { preloadVision } from './vision.js';
 import { loadCardDb, cardDbCount, cardDbReady, searchNames, cardByName } from './carddb.js';
 import { manaColor } from './ui/dom.js';
 import { startMusic, musicOn, setMusic, setMusicTrack } from './ui/music.js';
-import { openLibrary, onLibrarySave, virtualDeckOf, savedDecks, getProgress, setProgress } from './ui/library.js';
+import { openLibrary, onLibrarySave, virtualDeckOf, savedDecks, getProgress, setProgress, libTab } from './ui/library.js';
 import { CAMPAIGN, CAMPAIGN_LEN, unlocked, campaignResult, gameResult } from './progress.js';
-import { homeScreen, pathScreen, playScreen, coin, LOCK_MSG } from './ui/home.js';
+import { homeScreen, pathScreen, playScreen, coin, LOCK_MSG, hubScreen } from './ui/home.js';
 import { PLAYMATS, setCustomPlaymat } from './ui/playmat.js';
 import { setPref } from './settings.js';
 import { accountsEnabled, initAccount, currentUser, onAccountChange, pushLibrary, rankedStart, rankedReport, rankedMatch, queueJoin, queueTake, queueLeave, refreshProfile } from './account.js';
@@ -228,14 +228,29 @@ function navGo(id) {
   const p = getProgress();
   if (id === 'home') return menu();
   if (id === 'profile') return accountsEnabled() ? openAccount({ app, subScreen, onBack: menu }) : nameSheet();
-  if (id === 'decks') return openLibrary({ app, subScreen, onBack: menu, tab: 'decks' });
-  if (id === 'library') return openLibrary({ app, subScreen, onBack: menu, tab: 'coll' });
+  if (id === 'decks') return openLibrary({ app, subScreen: libShell, onBack: menu, tab: 'decks' });
+  if (id === 'library') return openLibrary({ app, subScreen: libShell, onBack: menu, tab: 'coll' });
   if (id === 'grimoire') return rulesScreen();
   if (id === 'path') return pathScreen(app, hubActions());
   if (!unlocked(p)) { toast(LOCK_MSG(p), 'info'); return; }
   if (id === 'play') return playScreen(app, hubActions());
   if (id === 'shop') return toast('La tienda de sobres llega muy pronto: ve ahorrando oro.', 'info');
 }
+/** Marco de la biblioteca con la nueva interfaz: barra arriba y fondo pintado. */
+function libShell(title, onBack, ...kids) {
+  const top = title === 'Biblioteca';
+  return hubScreen({
+    bg: 'library', cls: 'hub-libscreen',
+    nav: { progress: getProgress(), active: libTab() === 'decks' ? 'decks' : 'library', go: navGo, settings: openMenuSettings },
+    body: h('div', { class: 'hub-lib' },
+      h('div', { class: 'hub-lib-head' },
+        !top ? h('button', { class: 'rune-btn', 'aria-label': 'Volver', onClick: onBack }, icon('back')) : h('span', { class: 'hub-lib-ic' }, icon('book')),
+        h('div', {}, h('h2', {}, top ? 'Biblioteca de cartas' : title), top ? h('p', {}, 'Explora, organiza y gestiona toda tu colección.') : null)),
+      ...kids),
+  });
+}
+window.addEventListener('invoka:nav', (e) => navGo(e.detail));
+
 /** Sin cuentas: tu nombre de Planeswalker. */
 function nameSheet() {
   const input = h('input', { class: 'field-input', placeholder: 'Tu nombre de Planeswalker', value: getName(), maxLength: 18 });

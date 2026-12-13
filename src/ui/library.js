@@ -16,10 +16,11 @@ import { buzz } from '../native.js';
 import { creatorView, openBuilder, reviewSavedDeck } from './deckcreator.js';
 import { reviewEnabled } from '../deckreview.js';
 import { statsView, missingSheet, missingOf, playtest, importDialog } from './libextra.js';
-import { priceWithLink, valueLine } from './price.js';
+import { priceWithLink, valueLine, priceBlock } from './price.js';
 import { createTranslator, translatorControls } from './translator.js';
 import { getPrice, getPrices, printIdOf, euros, PRICE_NOTE, entryUnit, foilCount, unitPrices } from '../prices.js';
-import { SORTS, TYPES, COLORS, CMCS, PRICES, emptyFilter, activeCount, applyFilter } from '../libfilter.js';
+import { SORTS, TYPES, COLORS, CMCS, PRICES, emptyFilter, activeCount, applyFilter, paginate, filterCounts } from '../libfilter.js';
+import { typeEs } from '../translate.js';
 import { progressOf, normProgress } from '../progress.js';
 import { startRescan, claim, unclaim, missingOf as rescanMissing, summary as rescanSummary, removeMissing } from '../rescan.js';
 
@@ -53,7 +54,7 @@ function save() {
 export const getLibrary = () => lib;
 export function setLibrary(v) {
   if (!v || !Array.isArray(v.decks)) return;
-  lib = { decks: v.decks, collection: v.collection || {}, updated: v.updated || Date.now(), deleted: v.deleted || [], progress: progressOf(v) };
+  lib = { decks: v.decks, collection: v.collection || {}, virtual: v.virtual || {}, updated: v.updated || Date.now(), deleted: v.deleted || [], progress: progressOf(v) };
   try { localStorage.setItem(KEY, JSON.stringify(lib)); } catch { /* */ }
 }
 export function onLibrarySave(fn) { saveHooks.add(fn); return () => saveHooks.delete(fn); }
@@ -172,8 +173,12 @@ export function openLibrary({ app, subScreen, onBack, tab = 'decks' }) {
   libraryHome(tab);
 }
 
+let curTab = 'decks';
+/** Pestaña abierta de la biblioteca (para la barra de navegación). */
+export const libTab = () => curTab;
 function libraryHome(tab = 'decks') {
   lib = load();
+  curTab = tab;
   const tabs = h('div', { class: 'book-tabs' },
     h('button', { class: 'sigil-opt' + (tab === 'decks' ? ' on' : ''), onClick: () => libraryHome('decks') }, icon('cards'), `Mis mazos (${lib.decks.length})`),
     h('button', { class: 'sigil-opt' + (tab === 'coll' ? ' on' : ''), onClick: () => libraryHome('coll') }, icon('book'), `Mi colección (${countOf(lib.collection)})`),
@@ -232,6 +237,7 @@ function createDeckDialog(initial = '1v1') {
 
 function deckScreen(id) {
   lib = load();
+  curTab = 'decks';
   const deck = lib.decks.find((d) => d.id === id);
   if (!deck) return libraryHome('decks');
   const n = countOf(deck.cards);
@@ -377,73 +383,213 @@ function loadFilter() {
 }
 const saveFilter = () => { try { sessionStorage.setItem(FKEY, JSON.stringify({ ...collFilter, q: '' })); } catch { /* */ } };
 
+// Dos colecciones: tus cartas físicas (escaneadas o registradas) y las virtuales
+// (de los sobres de la tienda, o añadidas para probarlas antes de comprarlas).
+const KIND_KEY = 'mtgvr-coll-kind';
+let collKind = 'phys';
+try { collKind = sessionStorage.getItem(KIND_KEY) || 'phys'; } catch { /* */ }
+const storeOf = (kind) => (kind === 'virt' ? (lib.virtual || (lib.virtual = {})) : lib.collection);
+let viewMode = 'grid';
+try { viewMode = localStorage.getItem('mtgvr-lib-view') || 'grid'; } catch { /* */ }
+let collPage = 0;
+let selKey = null;
+const PER_PAGE = { s: 60, m: 36, l: 20 };
+// con pantalla ancha: filtros a la izquierda y ficha de la carta a la derecha
+const wideLib = () => typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(min-width: 1100px) and (min-height: 560px)').matches;
+const COLOR_ICON = { W: '☀', U: '💧', B: '💀', R: '🔥', G: '🌳', C: '◇', M: '✦' };
+
 function collectionView() {
-  const all = Object.entries(lib.collection);
+  const kind = collKind;
+  const store = storeOf(kind);
+  const all = Object.entries(store);
   const f = loadFilter();
-  const grid = h('div', { class: 'deck-grid' });
-  const shown = h('p', { class: 'lib-shown muted' });
+  const counts = filterCounts(all);
+  const grid = h('div', { class: 'deck-grid lib-grid' });
+  const shown = h('span', { class: 'lib-shown muted' });
+  const pager = h('nav', { class: 'lib-pager' });
+  const detail = h('aside', { class: 'lib-detail parchment' });
   let prices = null; // Map(scryfallId -> precio) cuando se sepan
+  let order = [];
   const priceOf = (e) => (prices ? entryUnit(e, prices.get(printIdOf(e))) : null);
-  const needPrice = () => f.sort.startsWith('price') || f.prices.length > 0;
+  const needPrice = () => f.sort.startsWith('price') || f.prices.length > 0 || viewMode === 'list';
+  const open = (key) => {
+    if (wideLib()) { selKey = key; paintDetail(); grid.querySelectorAll('.sel').forEach((x) => x.classList.remove('sel')); const t = grid.querySelector(`[data-key="${CSS.escape(key)}"]`); if (t) t.classList.add('sel'); }
+    else collectionSheet(key, order, kind);
+  };
+  const priceEl = (e) => { const p = priceOf(e); return h('span', { class: 'lib-price' + (p == null ? ' none' : '') }, p != null ? euros(p) : prices ? 's/p' : '…'); };
+  const row = (key, e) => h('button', { class: 'lib-row' + (key === selKey ? ' sel' : '') + (foilCount(e) ? ' is-foil' : ''), 'data-key': key, onClick: () => open(key) },
+    e.image ? h('img', { src: e.image.replace('/normal/', '/small/'), alt: '', loading: 'lazy' }) : h('span', { class: 'lib-row-noimg' }),
+    h('span', { class: 'lib-row-name' }, entryName(e), foilCount(e) ? h('small', { class: 'foil-mark' }, ' ✨') : null),
+    h('span', { class: 'lib-row-type' }, typeEs(e.type || '') || e.type || ''),
+    h('span', { class: 'lib-row-cmc' }, e.cmc != null ? String(e.cmc) : ''),
+    h('span', { class: 'lib-row-n' }, '×' + e.n),
+    priceEl(e));
   const paint = () => {
     const list = applyFilter(all, f, priceOf);
+    order = list.map(([key]) => key);
+    const pg = paginate(list, collPage, PER_PAGE[tileSize] || 36);
+    collPage = pg.page;
     const showP = needPrice();
-    const order = list.map(([key]) => key);
-    clear(grid).append(...list.map(([key, e]) => {
-      const p = showP ? priceOf(e) : null;
-      return cardTile(e, () => collectionSheet(key, order), showP ? h('span', { class: 'lib-price' + (p == null ? ' none' : '') }, p != null ? euros(p) : prices ? 's/p' : '…') : null);
-    }));
-    const filtered = list.length !== all.length;
-    shown.textContent = filtered ? `Mostrando ${list.length} de ${all.length} cartas distintas.` + (needPrice() && !prices ? ' Cargando precios…' : '') : '';
+    grid.className = 'deck-grid lib-grid' + (viewMode === 'list' ? ' as-list' : '');
+    clear(grid).append(...pg.items.map(([key, e]) => (viewMode === 'list' ? row(key, e) : (() => {
+      const t = cardTile(e, () => open(key), showP ? priceEl(e) : null);
+      t.dataset.key = key;
+      if (key === selKey) t.classList.add('sel');
+      return t;
+    })())));
     if (!list.length && all.length) grid.append(h('p', { class: 'muted' }, 'Ninguna carta cumple estos filtros.'));
+    const copies = list.reduce((a, [, e]) => a + (e.n || 1), 0);
+    shown.textContent = `${copies} ${copies === 1 ? 'carta' : 'cartas'} · ${list.length} distintas` + (list.length !== all.length ? ` (de ${all.length})` : '') + (needPrice() && !prices && all.length ? ' · cargando precios…' : '');
+    // paginación: « ‹ 1 2 3 … 43 › »
+    clear(pager);
+    if (pg.pages > 1) {
+      const go = (n) => { collPage = n; paint(); grid.scrollIntoView({ block: 'nearest' }); };
+      const btn = (label, n, on = false, dis = false) => h('button', { class: 'lib-pg' + (on ? ' on' : ''), disabled: dis, onClick: () => go(n) }, label);
+      const nums = new Set([0, pg.pages - 1, pg.page - 1, pg.page, pg.page + 1].filter((n) => n >= 0 && n < pg.pages));
+      if (pg.page <= 2) [1, 2, 3].forEach((n) => n < pg.pages && nums.add(n));
+      if (pg.page >= pg.pages - 3) [pg.pages - 2, pg.pages - 3].forEach((n) => n >= 0 && nums.add(n));
+      const sorted = [...nums].sort((x, y) => x - y);
+      pager.append(btn('«', 0, false, pg.page === 0), btn('‹', pg.page - 1, false, pg.page === 0));
+      sorted.forEach((n, i) => { if (i && n - sorted[i - 1] > 1) pager.append(h('span', { class: 'lib-pg-gap' }, '…')); pager.append(btn(String(n + 1), n, n === pg.page)); });
+      pager.append(btn('›', pg.page + 1, false, pg.page >= pg.pages - 1), btn('»', pg.pages - 1, false, pg.page >= pg.pages - 1));
+    }
     countBtn.textContent = activeCount(f) ? `⚙ Filtros (${activeCount(f)})` : '⚙ Filtros';
-    clearBtn.hidden = !activeCount(f);
+    resetBtn.disabled = !activeCount(f);
+    if (wideLib()) { if (!selKey || !store[selKey]) selKey = order[0] || null; paintDetail(); }
+  };
+  // ficha de la carta elegida (pantalla ancha)
+  const paintDetail = () => {
+    const e = selKey && store[selKey];
+    if (!e) { clear(detail).append(h('p', { class: 'muted' }, all.length ? 'Elige una carta para ver su ficha.' : '')); return; }
+    const card = cardOfEntry(e);
+    const key = selKey;
+    const rerender = () => { save(); if (!store[key]) { selKey = null; libraryHome('coll'); return; } paint(); };
+    const text = card && (card.printedText || card.oracle);
+    clear(detail).append(
+      h('button', { class: 'lib-detail-img', title: 'Ver en grande', onClick: () => collectionSheet(key, order, kind) },
+        e.image ? h('img', { src: e.image, alt: entryName(e) }) : h('div', { class: 'lib-noimg' }, entryName(e)),
+        foilCount(e) ? h('i', { class: 'lib-detail-foil' }) : null,
+        h('span', { class: 'lib-detail-zoom' }, '🔍')),
+      h('h3', {}, entryName(e)),
+      card && card.printedName && card.printedName !== card.name ? h('div', { class: 'muted' }, card.name) : null,
+      h('div', { class: 'lib-detail-type' }, (card && (card.printedType || card.typeLine)) || e.type),
+      text ? h('div', { class: 'lib-detail-text' }, text) : null,
+      priceBlock({ ...e, ...(card || {}), image: e.image, n: e.n, foil: e.foil || 0 }),
+      h('div', { class: 'lib-detail-qty' },
+        h('button', { class: 'act small', onClick: () => { e.n -= 1; if (e.n <= 0) delete store[key]; else if (e.foil) e.foil = foilCount(e); rerender(); } }, '−'),
+        h('b', {}, `${e.n} ${e.n === 1 ? 'copia' : 'copias'}`),
+        h('button', { class: 'act small', onClick: () => { e.n += 1; rerender(); } }, '+')),
+      kind === 'phys' ? foilControl(e, rerender) : null,
+      h('div', { class: 'lib-detail-acts' },
+        lib.decks.length ? h('button', { class: 'act primary', onClick: () => addToDeckSheet(e) }, '🃏 Añadir a un mazo') : null,
+        h('button', { class: 'act', onClick: () => deckWithCard(e) }, '⚔ Crear mazo con esta carta'),
+        kind === 'virt' ? h('button', { class: 'act', onClick: () => moveToPhysical(key) }, '📷 Ya la tengo en físico') : null));
   };
   if (all.length && !(typeof navigator !== 'undefined' && navigator.onLine === false)) {
     getPrices(all.map(([, e]) => e)).then((m) => { prices = m; if (needPrice()) paint(); });
   }
-  // chips de un grupo (varios a la vez: basta con cumplir uno)
-  // allLabel: chip «todas» (encendido cuando no hay ninguno elegido; al pulsarlo los quita)
-  const chips = (field, opts, label, allLabel = null) => {
-    const sync = () => box.querySelectorAll('.lib-chip').forEach((b) => b.classList.toggle('on', b.dataset.id ? f[field].includes(b.dataset.id) : !f[field].length));
-    const box = h('div', { class: 'lib-chips' },
-      allLabel ? h('button', { class: 'lib-chip lib-chip-all', onClick: () => { f[field] = []; sync(); saveFilter(); paint(); } }, allLabel) : null,
-      opts.map(([id, text, extra]) => h('button', { class: 'lib-chip', 'data-id': id, onClick: () => {
-        f[field] = f[field].includes(id) ? f[field].filter((x) => x !== id) : [...f[field], id];
-        sync(); saveFilter(); paint();
-      } }, extra || null, text)));
-    sync();
-    return h('div', { class: 'lib-fgroup' }, h('span', { class: 'lib-flabel' }, label), box);
-  };
-  const panel = h('div', { class: 'lib-filters', hidden: !activeCount(f) },
-    chips('cmc', CMCS.map((c) => [c, c]), 'Coste de maná', 'Todos'),
-    chips('types', TYPES.map(([id, t]) => [id, t]), 'Tipo', 'Todas las cartas'),
-    chips('colors', COLORS.map(([id, t]) => [id, t, ['W', 'U', 'B', 'R', 'G'].includes(id) ? h('span', { class: 'pip', style: { background: manaColor(id) } }) : null]), 'Color', 'Todos'),
-    chips('prices', PRICES.map(([id, t]) => [id, t]), 'Precio', 'Todos'));
-  const countBtn = h('button', { class: 'act small', onClick: () => { panel.hidden = !panel.hidden; } });
-  const clearBtn = h('button', { class: 'act small', onClick: () => {
-    Object.assign(f, emptyFilter(), { q: f.q, sort: f.sort });
-    panel.querySelectorAll('.lib-chip').forEach((b) => b.classList.toggle('on', b.classList.contains('lib-chip-all')));
-    saveFilter(); paint();
-  } }, '✖ Quitar filtros');
-  const sortSel = h('select', { class: 'field-input lib-sort', title: 'Ordenar', onChange: (ev) => { f.sort = ev.target.value; saveFilter(); paint(); } },
+  const refilter = () => { collPage = 0; saveFilter(); syncChecks(); paint(); };
+  // panel de filtros: casillas con contador (tipo), iconos de color, coste y precio
+  const checks = [];
+  const syncChecks = () => checks.forEach((fn) => fn());
+  const toggle = (field, id) => { f[field] = f[field].includes(id) ? f[field].filter((x) => x !== id) : [...f[field], id]; refilter(); };
+  const group = (title, body, open = true) => h('details', { class: 'lib-fsec', open }, h('summary', {}, title), body);
+  const typeList = h('div', { class: 'lib-fchecks' }, TYPES.map(([id, label]) => {
+    const cb = h('input', { type: 'checkbox', onChange: () => toggle('types', id) });
+    checks.push(() => { cb.checked = f.types.includes(id); });
+    return h('label', { class: 'lib-fcheck' + (counts.types[id] ? '' : ' zero') }, cb, h('span', {}, label), h('small', {}, counts.types[id] || 0));
+  }));
+  const colorRow = h('div', { class: 'lib-fcolors' }, COLORS.map(([id, label]) => {
+    const b = h('button', { class: 'lib-fcolor', 'data-c': id, title: `${label} (${counts.colors[id] || 0})`, 'aria-label': label, onClick: () => toggle('colors', id) },
+      ['W', 'U', 'B', 'R', 'G'].includes(id) ? h('span', { class: 'pip', style: { background: manaColor(id) } }) : h('span', { class: 'lib-fcolor-ic' }, COLOR_ICON[id]));
+    checks.push(() => b.classList.toggle('on', f.colors.includes(id)));
+    return b;
+  }));
+  const chipRow = (field, opts) => h('div', { class: 'lib-chips' }, opts.map(([id, label]) => {
+    const b = h('button', { class: 'lib-chip', onClick: () => toggle(field, id) }, label);
+    checks.push(() => b.classList.toggle('on', f[field].includes(id)));
+    return b;
+  }));
+  const resetBtn = h('button', { class: 'act small lib-freset', onClick: () => { Object.assign(f, emptyFilter(), { q: f.q, sort: f.sort }); refilter(); } }, '↺ Restablecer');
+  const panel = h('div', { class: 'lib-filters lib-fpanel', hidden: !wideLib() && !activeCount(f) },
+    h('div', { class: 'lib-fhead' }, h('b', {}, '⚲ Filtros'), resetBtn),
+    group('Tipo de carta', typeList),
+    group('Color', colorRow),
+    group('Coste de maná', chipRow('cmc', CMCS.map((c) => [c, c]))),
+    group('Precio', chipRow('prices', PRICES.map(([id, t]) => [id, t]))));
+  syncChecks();
+  const countBtn = h('button', { class: 'act small lib-fbtn', onClick: () => { panel.hidden = !panel.hidden; } });
+  const sortSel = h('select', { class: 'field-input lib-sort', title: 'Ordenar', onChange: (ev) => { f.sort = ev.target.value; collPage = 0; saveFilter(); paint(); } },
     SORTS.map(([id, t]) => h('option', { value: id, selected: f.sort === id }, t)));
-  paint();
-  const unique = new Set(all.map(([, e]) => e.id)).size;
-  return h('div', { class: 'deck-view parchment' },
-    h('div', { class: 'lib-head' },
-      h('span', {}, h('b', {}, countOf(lib.collection)), ` cartas · ${unique} distintas`, h('br'), valueLine(all.map(([, e]) => e), 'Tu colección vale')),
-      h('input', { class: 'field-input lib-search', type: 'search', placeholder: 'Buscar en tu colección…', onInput: (ev) => { f.q = ev.target.value; paint(); } })),
-    h('div', { class: 'lib-actions' },
+  const viewBtns = h('div', { class: 'lib-viewbtns' }, [['grid', '▦', 'Cuadrícula'], ['list', '☰', 'Lista']].map(([id, ic, t]) => h('button', {
+    class: 'lib-vbtn' + (viewMode === id ? ' on' : ''), title: t, 'aria-label': t,
+    onClick: (ev) => { viewMode = id; try { localStorage.setItem('mtgvr-lib-view', id); } catch { /* */ } viewBtns.querySelectorAll('.lib-vbtn').forEach((x) => x.classList.toggle('on', x === ev.currentTarget)); paint(); },
+  }, ic)));
+  const search = h('input', { class: 'field-input lib-search', type: 'search', placeholder: kind === 'virt' ? 'Buscar en tus cartas virtuales…' : 'Buscar en tu colección…', value: f.q, onInput: (ev) => { f.q = ev.target.value; collPage = 0; paint(); } });
+  const kindTabs = h('div', { class: 'lib-kinds' },
+    h('button', { class: 'lib-kind' + (kind === 'phys' ? ' on' : ''), onClick: () => { setKind('phys'); } }, '📷 Cartas físicas', h('small', {}, countOf(lib.collection))),
+    h('button', { class: 'lib-kind' + (kind === 'virt' ? ' on' : ''), onClick: () => { setKind('virt'); } }, '✨ Cartas virtuales', h('small', {}, countOf(storeOf('virt')))));
+  const actions = kind === 'phys'
+    ? h('div', { class: 'lib-actions' },
       h('button', { class: 'gem small', onClick: () => scanScreen({ collection: true }) }, icon('eye'), 'Escanear cartas'),
       h('button', { class: 'gem small bronze', title: 'Escanear con el móvil en vertical: para añadir cartas rápido al abrir un sobre', onClick: () => scanScreen({ collection: true, portrait: true }) }, '📱 En vertical'),
       all.length ? h('button', { class: 'gem small bronze', title: 'Vuelve a pasar todas tus cartas: las que ya tienes se quedan igual, se añaden las nuevas y te digo las que faltan', onClick: () => rescanStart() }, loadRescan() ? '🔄 Seguir reescaneo' : '🔄 Reescanear') : null,
-      h('button', { class: 'gem small bronze', onClick: () => openPicker((card) => { addTo(lib.collection, card); save(); toast(`${displayName(card)} añadida a tu colección.`); libraryHome('coll'); }, { title: 'Añadir a la colección', confirmLabel: 'Añadir', showLands: true, price: true }) }, icon('grimoire'), 'Añadir buscando')),
-    all.length ? h('div', { class: 'lib-fbar' }, sortSel, countBtn, clearBtn, sizeControl()) : null,
-    all.length ? panel : null,
-    shown,
-    grid,
-    !all.length ? h('p', { class: 'muted', style: { marginTop: '12px' } }, 'Tu colección está vacía. Escanea tus cartas (o crea mazos: sus cartas se añaden aquí solas).') : null);
+      h('button', { class: 'gem small bronze', onClick: () => openPicker((card) => { addTo(lib.collection, card); save(); toast(`${displayName(card)} añadida a tu colección.`); libraryHome('coll'); }, { title: 'Añadir a la colección', confirmLabel: 'Añadir', showLands: true, price: true }) }, icon('grimoire'), 'Añadir buscando'))
+    : h('div', { class: 'lib-actions' },
+      h('button', { class: 'gem small', onClick: () => openPicker((card) => { addTo(storeOf('virt'), card); save(); toast(`${displayName(card)} añadida a tus cartas virtuales.`); libraryHome('coll'); }, { title: 'Añadir carta virtual', confirmLabel: 'Añadir', showLands: true, price: true }) }, icon('grimoire'), 'Añadir carta virtual'),
+      h('button', { class: 'gem small bronze', onClick: () => window.dispatchEvent(new CustomEvent('invoka:nav', { detail: 'shop' })) }, icon('chest'), 'Abrir sobres'),
+      h('span', { class: 'muted' }, 'Para probar cartas en tus mazos antes de comprarlas.'));
+  paint();
+  const unique = new Set(all.map(([, e]) => e.id)).size;
+  const empty = !all.length ? h('p', { class: 'muted lib-empty' }, kind === 'virt'
+    ? 'Aún no tienes cartas virtuales. Ábrelas en sobres de la tienda o añade la que quieras probar con «Añadir carta virtual».'
+    : 'Tu colección está vacía. Escanea tus cartas (o crea mazos: sus cartas se añaden aquí solas).') : null;
+  return h('div', { class: 'lib-cv' + (wideLib() ? ' wide' : '') },
+    h('div', { class: 'lib-cv-top' },
+      kindTabs,
+      h('div', { class: 'lib-head' },
+        h('span', {}, h('b', {}, countOf(store)), ` cartas · ${unique} distintas`, h('br'), valueLine(all.map(([, e]) => e), kind === 'virt' ? 'Valdrían' : 'Tu colección vale')),
+        search)),
+    actions,
+    h('div', { class: 'lib-cv-body' },
+      all.length ? panel : null,
+      h('div', { class: 'lib-cv-main deck-view parchment' },
+        all.length ? h('div', { class: 'lib-fbar' }, sortSel, viewBtns, countBtn, shown, sizeControl()) : null,
+        grid, pager, empty),
+      all.length && wideLib() ? detail : null));
+}
+
+function setKind(k) {
+  collKind = k; collPage = 0; selKey = null;
+  try { sessionStorage.setItem(KIND_KEY, k); } catch { /* */ }
+  libraryHome('coll');
+}
+
+/** «Ya la tengo en físico»: pasa una copia de las virtuales a la colección. */
+function moveToPhysical(key) {
+  const v = storeOf('virt');
+  const e = v[key];
+  if (!e) return;
+  const cur = lib.collection[key];
+  if (cur) cur.n += 1; else { lib.collection[key] = { ...e, n: 1 }; delete lib.collection[key].foil; }
+  e.n -= 1;
+  if (e.n <= 0) delete v[key];
+  save();
+  toast(`${entryName(e)}: una copia pasa a tus cartas físicas.`);
+  libraryHome('coll');
+}
+
+/** Mazo nuevo con esta carta (si es una criatura legendaria, de Commander y como comandante). */
+function deckWithCard(e) {
+  const cmd = e.legendary && e.creature;
+  const d = newDeck(`Mazo de ${entryName(e)}`, cmd ? 'commander' : '1v1');
+  const k = keyOf(e);
+  d.cards[k] = { ...e, n: 1 };
+  delete d.cards[k].foil;
+  if (cmd) d.commander = k;
+  save();
+  toast(cmd ? `Mazo de Commander creado con ${entryName(e)} como comandante.` : `Mazo creado con ${entryName(e)}.`);
+  deckScreen(d.id);
 }
 
 /** Casilla «Es foil» (y, con varias copias, cuántas lo son). */
@@ -461,26 +607,28 @@ function foilControl(e, onChange) {
 }
 
 /** Ficha de una carta de la colección, en grande (keys: orden de la lista que se ve). */
-function collectionSheet(k, keys = null) {
-  if (!lib.collection[k]) return;
+function collectionSheet(k, keys = null, kind = 'phys') {
+  const store = storeOf(kind);
+  if (!store[k]) return;
   let changed = false;
   let close = null;
   close = browseCards({
     keys: keys || [k],
     start: k,
-    exists: (key) => !!lib.collection[key],
+    exists: (key) => !!store[key],
     onClose: () => { if (changed) libraryHome('coll'); },
     render: (key, rerender) => {
-      const e = lib.collection[key];
+      const e = store[key];
       const inDecks = lib.decks.filter((d) => d.cards[key]).map((d) => `${d.name} (${d.cards[key].n})`);
-      const setN = (n) => { changed = true; e.n = n; if (e.n <= 0) delete lib.collection[key]; else if (e.foil) e.foil = foilCount(e); save(); rerender(); };
+      const setN = (n) => { changed = true; e.n = n; if (e.n <= 0) delete store[key]; else if (e.foil) e.foil = foilCount(e); save(); rerender(); };
       return { card: cardOfEntry(e), entry: { ...e, owned: true }, extra: [
-        h('p', { class: 'muted' }, `Tienes ${e.n} ${e.n === 1 ? 'copia' : 'copias'}.` + (inDecks.length ? ` En tus mazos: ${inDecks.join(', ')}.` : '')),
-        foilControl(e, () => { changed = true; save(); rerender(); }),
+        h('p', { class: 'muted' }, (kind === 'virt' ? 'Carta virtual. ' : '') + `Tienes ${e.n} ${e.n === 1 ? 'copia' : 'copias'}.` + (inDecks.length ? ` En tus mazos: ${inDecks.join(', ')}.` : '')),
+        kind === 'phys' ? foilControl(e, () => { changed = true; save(); rerender(); }) : null,
         h('div', { class: 'row-btns' },
           h('button', { class: 'act', onClick: () => setN(e.n - 1) }, '−1'),
           h('button', { class: 'act', onClick: () => setN(e.n + 1) }, '+1'),
-          lib.decks.length ? h('button', { class: 'act primary', onClick: () => { close(); addToDeckSheet(e); } }, 'Añadir a un mazo') : null),
+          lib.decks.length ? h('button', { class: 'act primary', onClick: () => { close(); addToDeckSheet(e); } }, 'Añadir a un mazo') : null,
+          kind === 'virt' ? h('button', { class: 'act', onClick: () => { close(); moveToPhysical(key); } }, 'Ya la tengo en físico') : null),
       ] };
     },
   });

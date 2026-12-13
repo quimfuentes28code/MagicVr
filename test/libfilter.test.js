@@ -39,3 +39,9 @@ test('filtros', () => {
   assert.equal(names({ sort: 'name', q: 'relampago' }), 'a');
   assert.equal(activeCount({ ...emptyFilter(), cmc: ['1', '2'], colors: ['R'] }), 3);
 });
+
+test('filtro foil: sólo las entradas con copias foil', () => {
+  const list = [['a', { name: 'A', type: 'Instant', n: 2, foil: 1 }], ['b', { name: 'B', type: 'Instant', n: 1 }]];
+  const f = { ...emptyFilter(), types: ['foil'] };
+  assert.deepEqual(applyFilter(list, f).map(([k]) => k), ['a']);
+});

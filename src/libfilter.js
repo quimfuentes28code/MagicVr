@@ -20,6 +20,7 @@ export const TYPES = [
   ['planeswalker', 'Planeswalkers', /Planeswalker/],
   ['land', 'Tierras', /Land/],
   ['legendary', 'Legendarias', null],
+  ['foil', '✨ Foil', null],
 ];
 
 export const COLORS = [['W', 'Blanco'], ['U', 'Azul'], ['B', 'Negro'], ['R', 'Rojo'], ['G', 'Verde'], ['C', 'Incoloras'], ['M', 'Multicolor']];
@@ -42,6 +43,7 @@ const name = (e) => e.printed || e.name || '';
 
 function typeOk(e, key) {
   if (key === 'legendary') return !!e.legendary || /Legendary/.test(e.type || '');
+  if (key === 'foil') return (e.foil || 0) > 0;
   const t = TYPES.find(([k]) => k === key);
   return t ? t[2].test(e.type || '') : false;
 }

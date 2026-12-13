@@ -1,14 +1,16 @@
 // Etiquetas de precio (Cardmarket vía Scryfall) para la biblioteca y las fichas.
 import { h, clear } from './dom.js';
 const isNative = () => !!(globalThis.Capacitor && globalThis.Capacitor.isNativePlatform && globalThis.Capacitor.isNativePlatform());
-import { getPrice, getPrices, printIdOf, mainPrice, euros, PRICE_NOTE } from '../prices.js';
+import { getPrice, getPrices, printIdOf, mainPrice, euros, PRICE_NOTE, foilCount, entryValue } from '../prices.js';
 
 /** Precio corto («0,25 €») que se rellena solo. onValue(v€) al saberlo. */
 export function priceTag(x, onValue = null) {
   const el = h('span', { class: 'price-tag loading', title: PRICE_NOTE }, '…');
   if (typeof navigator !== 'undefined' && navigator.onLine === false) { el.textContent = ''; return el; }
   getPrice(x).then((p) => {
-    const m = mainPrice(p);
+    // una carta foil (todas sus copias) muestra el precio foil
+    const allFoil = x && x.foil > 0 && foilCount(x) >= (x.n || 1) && p && p.eurFoil != null;
+    const m = allFoil ? { v: p.eurFoil, txt: euros(p.eurFoil) + ' ✨' } : mainPrice(p);
     el.classList.remove('loading');
     el.textContent = m ? m.txt : 'sin precio';
     if (!m) el.classList.add('none');
@@ -52,9 +54,10 @@ export function priceBlock(x) {
     clear(box).append(
       h('div', { class: 'price-row' },
         h('span', { class: 'price-main' }, '💶 ', p.eur != null ? euros(p.eur) : p.usd != null ? `${p.usd.toLocaleString('es-ES', { minimumFractionDigits: 2 })} $` : '—'),
-        p.eurFoil != null ? h('span', { class: 'price-foil' }, `✨ foil ${euros(p.eurFoil)}`) : null,
+        p.eurFoil != null ? h('span', { class: 'price-foil' + (foilCount(x) ? ' mine' : '') }, `✨ foil ${euros(p.eurFoil)}`) : null,
         p.url ? h('a', { class: 'act small', href: cmUrl(p.url), target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer', onClick: ext }, 'Ver en Cardmarket ↗') : null,
         x.name ? h('a', { class: 'price-alt', href: cmSearch(x.name), target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer', onClick: ext }, 'o buscarla por nombre') : null),
+      x.n > 0 && (foilCount(x) || x.n > 1) ? h('div', { class: 'price-yours' }, `Tus ${x.n} ${x.n === 1 ? 'copia vale' : 'copias valen'} ${euros(entryValue(x, p))}` + (foilCount(x) ? ` (${foilCount(x) === x.n ? (x.n === 1 ? 'foil' : 'todas foil') : `${foilCount(x)} foil`})` : '') + '.') : null,
       h('small', { class: 'muted' }, (p.other ? 'Precio de otra edición (esta no tiene). ' : p.set ? `Edición: ${p.set}. ` : '') + PRICE_NOTE));
   });
   return box;
@@ -69,8 +72,8 @@ export function valueLine(entries, label = 'Valor estimado') {
     let sum = 0; let known = 0; let n = 0;
     for (const e of entries) {
       n += e.n || 1;
-      const m = mainPrice(map.get(printIdOf(e)));
-      if (m && m.v != null) { sum += m.v * (e.n || 1); known += e.n || 1; }
+      const v = entryValue(e, map.get(printIdOf(e)));
+      if (v != null) { sum += v; known += e.n || 1; }
     }
     el.textContent = `💶 ${label}: ${euros(sum)}` + (known < n ? ` (${known} de ${n} cartas con precio)` : '');
   });

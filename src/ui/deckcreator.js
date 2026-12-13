@@ -10,7 +10,7 @@ import { icon } from './icons.js';
 import { cardInfo } from './cardview.js';
 import { cardDbReady, loadCardDb, cardByName, searchNames } from '../carddb.js';
 import { answerGeneral } from '../assistant.js';
-import { getPrices, printIdOf, mainPrice } from '../prices.js';
+import { getPrices, printIdOf, entryUnit } from '../prices.js';
 import { buildDeck, suggestCards, deckAdvice, poolFrom, playable, THEME_ES, COLORS, BASICS, tribeEs, TEMPLATES, templateById, collectionReport, templateCoverage, canBeCommander, TYPE_ES, FUNC_ES } from '../deckbuilder.js';
 import { libApi as L } from './library.js';
 import { chatTurn, newChat, chatDeckName, SUGGESTIONS } from '../deckchat.js';
@@ -166,7 +166,7 @@ function generalCtx() {
     online: typeof navigator === 'undefined' || navigator.onLine !== false,
     prices: async (list) => {
       const map = await getPrices(list);
-      return list.map((e) => { const m = mainPrice(map.get(printIdOf(e))); return m ? m.v : null; });
+      return list.map((e) => entryUnit(e, map.get(printIdOf(e))));
     },
     findCard: (name) => cardByName(name) || (searchNames(name, 1)[0] ? cardByName(searchNames(name, 1)[0]) : null),
   };

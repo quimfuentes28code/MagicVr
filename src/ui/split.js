@@ -4,7 +4,7 @@
 // otros rivales (Commander), vista general con todas las cámaras, botones
 // rápidos y el panel «Pantalla y cámaras».
 
-import { h, clear, sheet, toast } from './dom.js';
+import { h, clear, sheet, toast, setText } from './dom.js';
 import { icon } from './icons.js';
 import { rectToQuad, cssMatrix } from '../homography.js';
 
@@ -226,7 +226,7 @@ export function mountSplit(o) {
       if (oppAvatar.parentNode !== mid) mid.append(oppAvatar);
     }
     btnSwap.hidden = !isSplit();
-    btnEye.textContent = st.seeRival ? '👁' : '🙈';
+    setText(btnEye, st.seeRival ? '👁' : '🙈');
     btnEye.classList.toggle('off', !st.seeRival);
     if (isSplit() && !st.tipShown && !preview) {
       st.tipShown = true;

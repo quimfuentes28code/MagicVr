@@ -2,7 +2,7 @@
 // cámara (una a una, en el círculo) o buscándolas en el grimorio. Se guarda en el
 // propio dispositivo.
 
-import { h, clear, sheet, lightbox, toast, manaColor } from './dom.js';
+import { h, clear, sheet, lightbox, toast, manaColor, setText } from './dom.js';
 import { icon } from './icons.js';
 import { cardFace, cardSpotlight } from './cardview.js';
 import { openPicker } from './picker.js';
@@ -453,7 +453,7 @@ function collectionView() {
       sorted.forEach((n, i) => { if (i && n - sorted[i - 1] > 1) pager.append(h('span', { class: 'lib-pg-gap' }, '…')); pager.append(btn(String(n + 1), n, n === pg.page)); });
       pager.append(btn('›', pg.page + 1, false, pg.page >= pg.pages - 1), btn('»', pg.pages - 1, false, pg.page >= pg.pages - 1));
     }
-    countBtn.textContent = activeCount(f) ? `⚙ Filtros (${activeCount(f)})` : '⚙ Filtros';
+    setText(countBtn, activeCount(f) ? `⚙ Filtros (${activeCount(f)})` : '⚙ Filtros');
     resetBtn.disabled = !activeCount(f);
     if (wideLib()) { if (!selKey || !store[selKey]) selKey = order[0] || null; paintDetail(); }
   };
@@ -787,7 +787,7 @@ function scanScreen({ deckId = null, collection = false, portrait = null, rescan
   const sessionValue = h('div', { class: 'scan-value', title: PRICE_NOTE });
   const paintValue = () => {
     const sum = history.reduce((a, x) => a + (x.v || 0), 0);
-    sessionValue.textContent = history.some((x) => !x.old) ? `💶 Valor de lo añadido ahora: ${euros(sum)}` : '';
+    setText(sessionValue, history.some((x) => !x.old) ? `💶 Valor de lo añadido ahora: ${euros(sum)}` : '');
   };
   const undo = () => {
     const last = history.pop();
@@ -825,7 +825,7 @@ function scanScreen({ deckId = null, collection = false, portrait = null, rescan
   });
   const modeBtn = h('button', { class: 'act small scan-mode' });
   const paintMode = () => {
-    modeBtn.textContent = free ? '🎯 Usar recuadro' : '✋ Sin recuadro';
+    setText(modeBtn, free ? '🎯 Usar recuadro' : '✋ Sin recuadro');
     modeBtn.title = free ? 'Leer sólo lo que esté dentro del recuadro' : 'Detectar la carta en cualquier parte de la imagen';
     screen.classList.toggle('free', free);
     hint.textContent = (rs ? 'Reescaneo: pasa todas tus cartas. Las que ya tenías no se suman; sólo se añaden las nuevas. Al acabar te digo cuáles faltan. ' : '') + (free ? 'Enseña las cartas a la cámara una a una, como te sea cómodo: no hace falta centrarlas ni ponerlas rectas. Para otra copia de la misma carta, quítala y vuelve a ponerla.' : 'Pon las cartas en el recuadro una a una. Para otra copia de la misma carta, quítala y vuelve a ponerla.');
@@ -843,7 +843,7 @@ function scanScreen({ deckId = null, collection = false, portrait = null, rescan
     scanFoil = !scanFoil;
     foilBtn.classList.toggle('on', scanFoil);
     foilBtn.setAttribute('aria-pressed', String(scanFoil));
-    foilBtn.textContent = scanFoil ? '✨ Foil: sí' : '✨ Foil: no';
+    setText(foilBtn, scanFoil ? '✨ Foil: sí' : '✨ Foil: no');
     toast(scanFoil ? 'Las siguientes cartas se guardan como foil.' : 'Las siguientes cartas se guardan como normales.');
   } }, '✨ Foil: no');
   const screen = h('div', { class: 'scan-screen' + (portrait ? ' vertical' : '') },

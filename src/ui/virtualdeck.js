@@ -3,7 +3,7 @@
 // Las reglas son las mismas: el motor sigue llevando la partida (handCount, robos,
 // descartes…) y aquí se convierte cada cambio en cartas concretas.
 
-import { h, clear, sheet, toast } from './dom.js';
+import { h, clear, sheet, toast, setText } from './dom.js';
 import { cardInfo } from './cardview.js';
 import { player, displayName } from '../engine/game.js';
 
@@ -34,7 +34,7 @@ export function createVirtualDeck({ session, cards, commander = null, onPlay }) 
   const wrap = h('div', { class: 'vdeck' }, libBtn, bar);
 
   function paint() {
-    libBtn.textContent = `📚 ${library.length}`;
+    setText(libBtn, `📚 ${library.length}`);
     clear(bar).append(...hand.map((c) => h('button', { class: 'vcard' + (pending && pending.vuid === c.vuid ? ' playing' : ''), title: displayName(c), onClick: () => cardMenu(c) },
       small(c.image) ? h('img', { src: small(c.image), alt: displayName(c), draggable: 'false' }) : h('span', { class: 'vcard-name' }, displayName(c)))));
     bar.style.setProperty('--n', hand.length);

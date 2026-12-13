@@ -2,7 +2,7 @@
 // mismo texto en otro idioma, pegado a la carta (sigue su posición, giro y
 // perspectiva). Se activa en Ajustes → Pantalla o desde el escáner.
 
-import { h } from './dom.js';
+import { h, setText } from './dom.js';
 import { pref, setPref, onPrefs } from '../settings.js';
 import { cardByOracle } from '../carddb.js';
 import { cardText, resolveLang, LANGS } from '../translate.js';
@@ -89,7 +89,7 @@ export function createTranslator(screen, video) {
     nameEl.textContent = t.name;
     typeEl.textContent = t.type;
     textEl.innerHTML = rulesHtml(t.text);
-    badge.textContent = `🌐 ${LANGS[t.lang] || t.lang}${t.fallback ? ' · sin traducción oficial' : ''}`;
+    setText(badge, `🌐 ${LANGS[t.lang] || t.lang}${t.fallback ? ' · sin traducción oficial' : ''}`);
     // medir con la capa visible pero transparente
     el.classList.add('measuring');
     fit(nameEl, 40, 18);
@@ -155,7 +155,7 @@ export function translatorControls() {
   const sel = h('select', { class: 'field-input tr-lang', title: 'Idioma de la traducción', onChange: (e) => setPref('translateLang', e.target.value) },
     Object.entries(LANGS).map(([k, l]) => h('option', { value: k, selected: (pref('translateLang') || 'auto') === k }, k === 'auto' ? `${l} (${LANGS[resolveLang('auto')]})` : l)));
   const paintBtn = () => {
-    btn.textContent = translatorOn() ? '🌐 Traductor: activado' : '🌐 Traductor: desactivado';
+    setText(btn, translatorOn() ? '🌐 Traductor: activado' : '🌐 Traductor: desactivado');
     btn.classList.toggle('on', translatorOn());
     sel.hidden = !translatorOn();
   };

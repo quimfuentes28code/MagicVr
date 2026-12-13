@@ -7,7 +7,7 @@
 
 import { h, clear, sheet, toast, manaColor } from './dom.js';
 import { libApi as L } from './library.js';
-import { getPrices, getPrintInfo, getSets, printIdOf, mainPrice, euros } from '../prices.js';
+import { getPrices, getPrintInfo, getSets, printIdOf, mainPrice, euros, entryValue, entryUnit, foilCount } from '../prices.js';
 import { cmSearch } from './price.js';
 import { loadCardDb, cardDbReady, cardByName } from '../carddb.js';
 import { missingOf, libraryOf, shuffle, parseDeckList } from '../decklist.js';
@@ -73,8 +73,9 @@ export function statsView() {
     let sum = 0; let known = 0;
     const priced = [];
     for (const [k, e] of entries) {
-      const m = mainPrice(map.get(printIdOf(e)));
-      if (m && m.v != null) { sum += m.v * e.n; known += e.n; priced.push({ k, e, v: m.v }); }
+      const p = map.get(printIdOf(e));
+      const v = entryValue(e, p);
+      if (v != null) { sum += v; known += e.n; priced.push({ k, e, v: entryUnit(e, p) }); }
     }
     priced.sort((a, b) => b.v - a.v);
     box.querySelector('.st-money b').textContent = euros(sum);
@@ -84,7 +85,7 @@ export function statsView() {
       h('div', { class: 'st-top10' }, priced.slice(0, 10).map((x, i) => h('button', { class: 'st-row', onClick: () => L.openCard(x.k, keys) },
         h('span', { class: 'st-rank' }, i + 1),
         small(x.e.image) ? h('img', { src: small(x.e.image), alt: '', loading: 'lazy' }) : null,
-        h('span', { class: 'st-name' }, nameOf(x.e), x.e.n > 1 ? h('small', {}, ` ×${x.e.n}`) : null, decksUsing(x.k) ? h('small', { class: 'muted' }, ` · en ${decksUsing(x.k)} mazo${decksUsing(x.k) > 1 ? 's' : ''}`) : null),
+        h('span', { class: 'st-name' }, nameOf(x.e), x.e.n > 1 ? h('small', {}, ` ×${x.e.n}`) : null, foilCount(x.e) ? h('small', { class: 'foil-mark' }, ' ✨') : null, decksUsing(x.k) ? h('small', { class: 'muted' }, ` · en ${decksUsing(x.k)} mazo${decksUsing(x.k) > 1 ? 's' : ''}`) : null),
         h('b', {}, euros(x.v))))));
   });
 

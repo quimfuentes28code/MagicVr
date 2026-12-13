@@ -49,7 +49,7 @@ export const largeImage = (url) => (url ? url.replace('/normal/', '/large/').rep
  * Carta en grande + su ficha al lado (o debajo, en pantallas estrechas): nombre,
  * coste, tipo, texto en español (con el original en inglés a mano) y precio.
  */
-export function cardSpotlight(card, { image = null, extra = [], price = true, name = null } = {}) {
+export function cardSpotlight(card, { image = null, extra = [], price = true, name = null, owned = null } = {}) {
   const kws = keywordList(card);
   const src = image || card.image;
   const big = h('div', { class: 'spot-card' });
@@ -75,6 +75,6 @@ export function cardSpotlight(card, { image = null, extra = [], price = true, na
       !es && en ? h('div', { class: 'muted spot-note' }, 'No hay traducción oficial al español de esta carta: texto original en inglés.') : null,
       es && en ? h('details', { class: 'spot-orig' }, h('summary', {}, 'Texto original (inglés)'), h('div', { class: 'spot-text en' }, rich(en))) : null,
       kws.length ? h('ul', { class: 'ci-kw' }, kws.map(([n, d]) => h('li', {}, h('b', {}, n + ': '), d))) : null,
-      price && src ? priceBlock({ ...card, image: src }) : null,
+      price && src ? priceBlock({ ...card, image: src, ...(owned ? { n: owned.n, foil: owned.foil || 0 } : {}) }) : null,
       extra));
 }

@@ -113,6 +113,28 @@ export function mainPrice(p) {
   if (p.usd != null) return { v: null, txt: p.usd.toLocaleString('es-ES', { minimumFractionDigits: 2 }) + ' $' };
   return null;
 }
+/** Precio de una copia normal y de una foil (si falta uno, se usa el otro). */
+export function unitPrices(p) {
+  if (!p) return { normal: null, foil: null };
+  const normal = p.eur != null ? p.eur : p.eurFoil != null ? p.eurFoil : null;
+  const foil = p.eurFoil != null ? p.eurFoil : normal;
+  return { normal, foil };
+}
+/** Copias foil de una entrada de la biblioteca (entre 0 y n). */
+export const foilCount = (e) => Math.max(0, Math.min(e && e.n != null ? e.n : 1, Math.floor((e && e.foil) || 0)));
+/** Valor en euros de una entrada { n, foil }: las foil al precio foil. null si no hay precio. */
+export function entryValue(e, p) {
+  const { normal, foil } = unitPrices(p);
+  if (normal == null) return null;
+  const n = e && e.n != null ? e.n : 1;
+  const f = foilCount(e);
+  return (n - f) * normal + f * foil;
+}
+/** Precio de una copia de la entrada (si todas son foil, el foil; si hay de las dos, la media). */
+export function entryUnit(e, p) {
+  const v = entryValue({ ...e, n: e && e.n > 0 ? e.n : 1 }, p);
+  return v == null ? null : v / (e && e.n > 0 ? e.n : 1);
+}
 export const PRICE_NOTE = 'Precio de tendencia de Cardmarket (vía Scryfall), se actualiza una vez al día.';
 
 // ------------------------------------------------ edición de cada impresión

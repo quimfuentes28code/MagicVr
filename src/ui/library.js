@@ -18,7 +18,7 @@ import { reviewEnabled } from '../deckreview.js';
 import { statsView, missingSheet, missingOf, playtest, importDialog } from './libextra.js';
 import { priceWithLink, valueLine } from './price.js';
 import { createTranslator, translatorControls } from './translator.js';
-import { getPrice, getPrices, printIdOf, mainPrice, euros, PRICE_NOTE } from '../prices.js';
+import { getPrice, getPrices, printIdOf, euros, PRICE_NOTE, entryUnit, foilCount, unitPrices } from '../prices.js';
 import { SORTS, TYPES, COLORS, CMCS, PRICES, emptyFilter, activeCount, applyFilter } from '../libfilter.js';
 
 const KEY = 'mtgvr-library';
@@ -71,13 +71,15 @@ function cardOfEntry(e) {
   return base ? { ...base, image: e.image || base.image } : null;
 }
 
-function addTo(store, card, n = 1) {
+function addTo(store, card, n = 1, foil = false) {
   const e = entryOf(card);
   const k = keyOf(e);
   const cur = store[k];
   if (cur) cur.n += n;
   else store[k] = { ...e, n };
+  if (foil && n > 0) store[k].foil = foilCount(store[k]) + n;
   if (store[k].n <= 0) delete store[k];
+  else if (store[k].foil) store[k].foil = foilCount(store[k]);
   return k;
 }
 const countOf = (store) => Object.values(store).reduce((a, e) => a + e.n, 0);
@@ -94,7 +96,7 @@ function syncCollection(deck, k) {
   const e = deck.cards[k];
   if (!e) return;
   const c = lib.collection[k];
-  if (!c) lib.collection[k] = { ...e };
+  if (!c) { lib.collection[k] = { ...e }; delete lib.collection[k].foil; }
   else if (c.n < e.n) c.n = e.n;
 }
 
@@ -119,9 +121,10 @@ const pips = (cols) => h('span', { class: 'lib-pips' }, cols.map((c) => h('span'
 const target = (deck) => (deck.format === 'commander' ? 100 : 60);
 
 function cardTile(e, onClick, extra = null) {
-  return h('button', { class: 'deck-card lib-card', onClick },
+  return h('button', { class: 'deck-card lib-card' + (foilCount(e) ? ' is-foil' : ''), onClick },
     e.image ? h('img', { class: 'lib-img', src: e.image.replace('/normal/', '/small/'), alt: entryName(e), loading: 'lazy' }) : h('div', { class: 'lib-noimg' }, entryName(e)),
     e.n > 1 ? h('span', { class: 'qty' }, '×' + e.n) : null,
+    foilCount(e) ? h('span', { class: 'lib-foil', title: foilCount(e) === e.n ? 'Foil' : `${foilCount(e)} de ${e.n} foil` }, foilCount(e) === e.n ? '✨' : `✨${foilCount(e)}`) : null,
     extra);
 }
 
@@ -327,7 +330,7 @@ function browseCards({ keys, start, exists, render, onClose }) {
     const key = keys[idx];
     const { card, entry, extra } = render(key, () => paint());
     const view = card
-      ? cardSpotlight(card, { image: entry.image, extra, name: entryName(entry) })
+      ? cardSpotlight(card, { image: entry.image, extra, name: entryName(entry), owned: entry.owned ? entry : null })
       : h('div', { class: 'spot' }, h('div', { class: 'spot-info parchment' }, h('h3', {}, entryName(entry)), extra));
     if (dir) view.classList.add(dir > 0 ? 'from-right' : 'from-left');
     clear(stage).append(view);
@@ -366,7 +369,7 @@ function collectionView() {
   const grid = h('div', { class: 'deck-grid' });
   const shown = h('p', { class: 'lib-shown muted' });
   let prices = null; // Map(scryfallId -> precio) cuando se sepan
-  const priceOf = (e) => { if (!prices) return null; const m = mainPrice(prices.get(printIdOf(e))); return m ? m.v : null; };
+  const priceOf = (e) => (prices ? entryUnit(e, prices.get(printIdOf(e))) : null);
   const needPrice = () => f.sort.startsWith('price') || f.prices.length > 0;
   const paint = () => {
     const list = applyFilter(all, f, priceOf);
@@ -428,6 +431,20 @@ function collectionView() {
     !all.length ? h('p', { class: 'muted', style: { marginTop: '12px' } }, 'Tu colección está vacía. Escanea tus cartas (o crea mazos: sus cartas se añaden aquí solas).') : null);
 }
 
+/** Casilla «Es foil» (y, con varias copias, cuántas lo son). */
+function foilControl(e, onChange) {
+  const f = foilCount(e);
+  const set = (v) => { e.foil = Math.max(0, Math.min(e.n, v)); if (!e.foil) delete e.foil; onChange(); };
+  const check = h('input', { type: 'checkbox', checked: f > 0, onChange: (ev) => set(ev.target.checked ? e.n : 0) });
+  return h('div', { class: 'foil-ctl' + (f ? ' on' : '') },
+    h('label', { class: 'foil-check' }, check, h('span', {}, e.n > 1 ? '✨ Tengo copias foil' : '✨ Es foil')),
+    e.n > 1 && f ? h('span', { class: 'foil-n' },
+      h('button', { class: 'act small', 'aria-label': 'Una foil menos', onClick: () => set(f - 1) }, '−'),
+      h('b', {}, `${f} de ${e.n} foil`),
+      h('button', { class: 'act small', 'aria-label': 'Una foil más', disabled: f >= e.n, onClick: () => set(f + 1) }, '+')) : null,
+    h('small', { class: 'muted' }, f ? 'Las foil cuentan con su precio foil en el valor de tu colección.' : 'Márcala si tu carta es foil: se usará su precio foil.'));
+}
+
 /** Ficha de una carta de la colección, en grande (keys: orden de la lista que se ve). */
 function collectionSheet(k, keys = null) {
   if (!lib.collection[k]) return;
@@ -441,9 +458,10 @@ function collectionSheet(k, keys = null) {
     render: (key, rerender) => {
       const e = lib.collection[key];
       const inDecks = lib.decks.filter((d) => d.cards[key]).map((d) => `${d.name} (${d.cards[key].n})`);
-      const setN = (n) => { changed = true; e.n = n; if (e.n <= 0) delete lib.collection[key]; save(); rerender(); };
-      return { card: cardOfEntry(e), entry: e, extra: [
+      const setN = (n) => { changed = true; e.n = n; if (e.n <= 0) delete lib.collection[key]; else if (e.foil) e.foil = foilCount(e); save(); rerender(); };
+      return { card: cardOfEntry(e), entry: { ...e, owned: true }, extra: [
         h('p', { class: 'muted' }, `Tienes ${e.n} ${e.n === 1 ? 'copia' : 'copias'}.` + (inDecks.length ? ` En tus mazos: ${inDecks.join(', ')}.` : '')),
+        foilControl(e, () => { changed = true; save(); rerender(); }),
         h('div', { class: 'row-btns' },
           h('button', { class: 'act', onClick: () => setN(e.n - 1) }, '−1'),
           h('button', { class: 'act', onClick: () => setN(e.n + 1) }, '+1'),
@@ -458,7 +476,7 @@ function addToDeckSheet(e) {
     h('h3', {}, `Añadir ${entryName(e)} a…`),
     h('div', { class: 'actions' }, lib.decks.map((d) => h('button', { class: 'act', onClick: () => {
       const k = keyOf(e);
-      if (d.cards[k]) d.cards[k].n += 1; else d.cards[k] = { ...e, n: 1 };
+      if (d.cards[k]) d.cards[k].n += 1; else { d.cards[k] = { ...e, n: 1 }; delete d.cards[k].foil; }
       save(); close(); toast(`Añadida a ${d.name}.`);
     } }, `${d.name} (${countOf(d.cards)})`)))));
 }
@@ -502,18 +520,19 @@ function scanScreen({ deckId = null, collection = false, portrait = null }) {
       if (!e) return null;
       return h('div', { class: 'scan-item' + (i === 0 ? ' last' : '') },
         e.image ? h('img', { src: e.image.replace('/normal/', '/small/'), alt: '' }) : null,
-        h('span', {}, entryName(e), e.n > 1 ? h('b', {}, ' ×' + e.n) : null),
+        h('span', {}, entryName(e), e.n > 1 ? h('b', {}, ' ×' + e.n) : null, foilCount(e) ? h('b', { class: 'foil-mark' }, ' ✨' + (foilCount(e) < e.n ? foilCount(e) : '')) : null),
         priceWithLink(e),
         i === 0 ? h('button', { class: 'act small', onClick: () => { addCard(cardOfEntry(e) || e, true); } }, '+1') : null);
     }));
   };
   const addCard = (card, manual = false) => {
-    const k = addTo(store, card);
+    const isFoil = !deck && scanFoil;
+    const k = addTo(store, card, 1, isFoil);
     if (deck) syncCollection(deck, k);
     save();
-    history.push({ k });
+    history.push({ k, foil: isFoil });
     const hk = history[history.length - 1];
-    getPrice(store[k]).then((p) => { const m = mainPrice(p); hk.v = m && m.v != null ? m.v : 0; paintValue(); });
+    getPrice(store[k]).then((p) => { const u = unitPrices(p); const v = isFoil ? u.foil : u.normal; hk.v = v != null ? v : 0; paintValue(); });
     sfx('play');
     buzz(30);
     frame.classList.remove('flash');
@@ -532,7 +551,9 @@ function scanScreen({ deckId = null, collection = false, portrait = null }) {
     const last = history.pop();
     if (!last || !store[last.k]) return;
     store[last.k].n -= 1;
+    if (last.foil && store[last.k].foil) store[last.k].foil -= 1;
     if (store[last.k].n <= 0) delete store[last.k];
+    else if (store[last.k].foil != null) { store[last.k].foil = foilCount(store[last.k]); if (!store[last.k].foil) delete store[last.k].foil; }
     save();
     paintCount();
     paintRecent();
@@ -571,6 +592,15 @@ function scanScreen({ deckId = null, collection = false, portrait = null }) {
     if (watcher) watcher.setFree(free);
   });
   const hint = h('p', { class: 'muted' });
+  // «Foil»: las cartas que se añadan mientras esté marcado cuentan como foil (sólo colección)
+  let scanFoil = false;
+  const foilBtn = deck ? null : h('button', { class: 'act small scan-foil', title: 'Las cartas que añadas mientras esté encendido se guardan como foil', 'aria-pressed': 'false', onClick: () => {
+    scanFoil = !scanFoil;
+    foilBtn.classList.toggle('on', scanFoil);
+    foilBtn.setAttribute('aria-pressed', String(scanFoil));
+    foilBtn.textContent = scanFoil ? '✨ Foil: sí' : '✨ Foil: no';
+    toast(scanFoil ? 'Las siguientes cartas se guardan como foil.' : 'Las siguientes cartas se guardan como normales.');
+  } }, '✨ Foil: no');
   const screen = h('div', { class: 'scan-screen' + (portrait ? ' vertical' : '') },
     video, h('div', { class: 'cam-shade' }), frame, outline,
     h('div', { class: 'scan-top' },
@@ -580,7 +610,7 @@ function scanScreen({ deckId = null, collection = false, portrait = null }) {
     h('div', { class: 'scan-side' },
       status,
       hint,
-      modeBtn,
+      foilBtn ? h('div', { class: 'row-btns' }, modeBtn, foilBtn) : modeBtn,
       translatorControls(),
       recent,
       sessionValue,

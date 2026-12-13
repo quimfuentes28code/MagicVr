@@ -1878,3 +1878,19 @@ body.allow-portrait .rotate-hint { display: none !important; }
   .scan-screen.vertical .scan-item span { flex: none; }
   .scan-screen.vertical .row-btns .act { flex: 1; padding: 10px 6px; font-size: 15px; }
 }
+
+/* cartas foil */
+.lib-foil { position: absolute; left: -4px; top: -6px; font-family: var(--ui); font-size: 12px; font-weight: 700; color: #2a1640; background: linear-gradient(120deg, #ffe7a3, #f6b8ff 45%, #9fe3ff); border-radius: 10px; padding: 1px 6px; box-shadow: 0 0 0 1.5px var(--gold), 0 0 8px rgba(214, 160, 255, .6); pointer-events: none; }
+.foil-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(160, 120, 60, .35); }
+.foil-ctl.on { border-color: rgba(190, 130, 255, .7); background: linear-gradient(120deg, rgba(255, 231, 163, .18), rgba(246, 184, 255, .18) 50%, rgba(159, 227, 255, .18)); }
+.foil-ctl small { flex-basis: 100%; }
+.foil-check { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; cursor: pointer; }
+.foil-check input { width: 20px; height: 20px; accent-color: #a35bd6; }
+.foil-n { display: inline-flex; align-items: center; gap: 8px; }
+.foil-n .act.small { min-width: 34px; }
+.price-foil.mine { font-weight: 700; opacity: 1; padding: 1px 6px; border-radius: 8px; background: linear-gradient(120deg, rgba(255, 231, 163, .35), rgba(246, 184, 255, .35)); }
+.price-yours { margin-top: 4px; font-weight: 700; }
+.scan-foil.on { background: linear-gradient(120deg, #ffe7a3, #f6b8ff 45%, #9fe3ff); color: #2a1640; border-color: #a35bd6; }
+.lib-card.is-foil::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; mix-blend-mode: soft-light;
+  background: linear-gradient(125deg, rgba(255, 120, 200, .35), rgba(255, 240, 140, .3) 30%, rgba(120, 255, 210, .3) 55%, rgba(130, 170, 255, .35) 80%, rgba(230, 140, 255, .35)); }
+html.fx-low .lib-card.is-foil::after { display: none; }

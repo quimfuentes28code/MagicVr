@@ -20,17 +20,26 @@ import { priceWithLink, valueLine } from './price.js';
 import { createTranslator, translatorControls } from './translator.js';
 import { getPrice, getPrices, printIdOf, euros, PRICE_NOTE, entryUnit, foilCount, unitPrices } from '../prices.js';
 import { SORTS, TYPES, COLORS, CMCS, PRICES, emptyFilter, activeCount, applyFilter } from '../libfilter.js';
+import { progressOf, normProgress } from '../progress.js';
 import { startRescan, claim, unclaim, missingOf as rescanMissing, summary as rescanSummary, removeMissing } from '../rescan.js';
 
 const KEY = 'mtgvr-library';
 
 // ------------------------------------------------------------ almacenamiento
+// ¿se usaba la app antes de existir el Camino del Aprendiz? (entonces no se bloquea nada)
+const usedBefore = () => { try { return !!(localStorage.getItem('mtgvr-name') || localStorage.getItem('mtgvr-settings-2')); } catch { return false; } };
 function load() {
+  let v = null;
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (v && Array.isArray(v.decks) && v.collection) return { deleted: [], ...v };
-  } catch { /* */ }
-  return { decks: [], collection: {} };
+    v = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (!(v && Array.isArray(v.decks) && v.collection)) v = null;
+  } catch { v = null; }
+  v = v ? { deleted: [], ...v } : { decks: [], collection: {} };
+  if (!v.progress) {
+    v.progress = progressOf(v, usedBefore());
+    try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* */ }
+  }
+  return v;
 }
 let lib = load();
 const saveHooks = new Set();
@@ -44,10 +53,14 @@ function save() {
 export const getLibrary = () => lib;
 export function setLibrary(v) {
   if (!v || !Array.isArray(v.decks)) return;
-  lib = { decks: v.decks, collection: v.collection || {}, updated: v.updated || Date.now(), deleted: v.deleted || [] };
+  lib = { decks: v.decks, collection: v.collection || {}, updated: v.updated || Date.now(), deleted: v.deleted || [], progress: progressOf(v) };
   try { localStorage.setItem(KEY, JSON.stringify(lib)); } catch { /* */ }
 }
 export function onLibrarySave(fn) { saveHooks.add(fn); return () => saveHooks.delete(fn); }
+
+/** Progreso del jugador (camino, oro, victorias): va dentro de la biblioteca y se sincroniza con ella. */
+export const getProgress = () => normProgress(lib.progress);
+export function setProgress(p) { lib = load(); lib.progress = normProgress(p); save(); }
 
 /** Datos mínimos de una carta para guardarla (con la imagen de SU edición). */
 function entryOf(card) {
@@ -152,11 +165,11 @@ let goBack = null;
 let shell = null; // (titulo, onBack, ...hijos) => pantalla
 
 /** Abre la biblioteca. mount(el) pinta una pantalla; back vuelve al menú. */
-export function openLibrary({ app, subScreen, onBack }) {
+export function openLibrary({ app, subScreen, onBack, tab = 'decks' }) {
   root = app;
   goBack = onBack;
   shell = subScreen;
-  libraryHome('decks');
+  libraryHome(tab);
 }
 
 function libraryHome(tab = 'decks') {

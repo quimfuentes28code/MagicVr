@@ -2,6 +2,7 @@
 // contraseña, entrar con usuario (o correo) y contraseña, y la biblioteca
 // (mazos y colección) guardada en el perfil y sincronizada entre dispositivos.
 
+import { mergeProgress, progressOf } from './progress.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
 export const accountsEnabled = () => !!(SUPABASE_URL && SUPABASE_KEY);
@@ -145,7 +146,8 @@ export async function leaderboard(limit = 50) {
  */
 export function mergeLibraries(local, remote) {
   if (!remote || !remote.decks) return local;
-  if (!local || (!local.decks.length && !Object.keys(local.collection || {}).length)) return remote;
+  const progress = mergeProgress(progressOf(local), progressOf(remote));
+  if (!local || (!local.decks.length && !Object.keys(local.collection || {}).length)) return { ...remote, progress };
   const newer = (remote.updated || 0) >= (local.updated || 0) ? remote : local;
   const older = newer === remote ? local : remote;
   const byId = new Map();
@@ -153,7 +155,7 @@ export function mergeLibraries(local, remote) {
   for (const d of newer.decks) byId.set(d.id, d);
   const deleted = new Set([...(newer.deleted || [])]);
   const decks = [...byId.values()].filter((d) => !deleted.has(d.id)).sort((a, b) => (b.created || 0) - (a.created || 0));
-  return { decks, collection: { ...older.collection, ...newer.collection }, updated: Math.max(local.updated || 0, remote.updated || 0), deleted: [...deleted] };
+  return { decks, collection: { ...older.collection, ...newer.collection }, updated: Math.max(local.updated || 0, remote.updated || 0), deleted: [...deleted], progress };
 }
 
 // ------------------------------------------------------------ rankeds

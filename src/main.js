@@ -1,6 +1,7 @@
 // Punto de entrada: portada, menú, preparación de partidas y salas online.
 
 import './styles.css';
+import './hub.css';
 import { h, clear, toast } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { mountTable, RUNE_RING, needsCalibration } from './ui/table.js';
@@ -18,7 +19,9 @@ import { preloadVision } from './vision.js';
 import { loadCardDb, cardDbCount, cardDbReady, searchNames, cardByName } from './carddb.js';
 import { manaColor } from './ui/dom.js';
 import { startMusic, musicOn, setMusic, setMusicTrack } from './ui/music.js';
-import { openLibrary, onLibrarySave, virtualDeckOf, savedDecks } from './ui/library.js';
+import { openLibrary, onLibrarySave, virtualDeckOf, savedDecks, getProgress, setProgress } from './ui/library.js';
+import { CAMPAIGN, CAMPAIGN_LEN, unlocked, campaignResult, gameResult } from './progress.js';
+import { homeScreen, pathScreen, playScreen, coin, LOCK_MSG } from './ui/home.js';
 import { PLAYMATS, setCustomPlaymat } from './ui/playmat.js';
 import { setPref } from './settings.js';
 import { accountsEnabled, initAccount, currentUser, onAccountChange, pushLibrary, rankedStart, rankedReport, rankedMatch, queueJoin, queueTake, queueLeave, refreshProfile } from './account.js';
@@ -204,71 +207,121 @@ function splash() {
   }
 }
 
-// ------------------------------------------------------------- menú
+// ------------------------------------------------------------- inicio (nueva interfaz)
+const hubActions = () => ({
+  progress: getProgress(),
+  go: navGo,
+  settings: openMenuSettings,
+  play: () => (unlocked(getProgress()) ? playScreen(app, hubActions()) : campaignSetup(getProgress().campaign)),
+  stage: (i) => campaignSetup(i),
+  tutorial: startTutorialGame,
+  duel: () => modeMenu('1v1'),
+  commander: () => modeMenu('commander'),
+  calibrate: calibrateFromMenu,
+});
 function menu() {
   setMusicTrack('menu');
-  const user = currentUser();
-  const nameInput = user
-    ? h('div', { class: 'field-input user-name' }, user.username)
-    : h('input', { class: 'field-input', placeholder: 'Tu nombre de Planeswalker', value: getName(), maxLength: 18, onInput: (e) => setName(e.target.value.trim()) });
-  const accountBtn = accountsEnabled()
-    ? h('button', { class: 'gem small' + (user ? '' : ' bronze'), onClick: () => openAccount({ app, subScreen, onBack: menu }) }, icon('person'), user ? 'Mi perfil' : 'Entrar / Crear cuenta')
-    : null;
-  // Botones con forma de carta de Magic: marco, barra de nombre, ilustración, línea de tipo y caja de texto.
-  const mcard = (iconName, title, type, text, c, onClick) => h('button', { class: 'mcard', style: { '--c1': c[0], '--c2': c[1], '--c3': c[2] }, onClick },
-    h('div', { class: 'mc-frame' },
-      h('div', { class: 'mc-title' }, h('span', {}, title), h('i', { class: 'mc-pip' })),
-      h('div', { class: 'mc-art' }, h('div', { class: 'mc-rays' }), h('div', { class: 'mc-emblem' }, icon(iconName)), h('i', { class: 'mc-spark s1' }), h('i', { class: 'mc-spark s2' }), h('i', { class: 'mc-spark s3' })),
-      h('div', { class: 'mc-type' }, type),
-      h('div', { class: 'mc-text' }, text)),
-    h('i', { class: 'mc-foil' }));
-  const cards = [
-    mcard('chest', 'Biblioteca', 'Artefacto — Cofre', 'Tus mazos y tu colección.', ['#d9a441', '#7a5418', '#f6dc96'], () => openLibrary({ app, subScreen, onBack: menu })),
-    mcard('hat', 'Aprendiz', 'Criatura — Hechicero', 'Tutorial guiado contra un golem.', ['#3fbf6e', '#14532d', '#a7f3c0'], startTutorialGame),
-    mcard('swords', 'Duelo', 'Conjuro — Combate', '1 contra 1 · 20 vidas.', ['#e04848', '#6b1414', '#ffb3a3'], () => modeMenu('1v1')),
-    mcard('crown', 'Commander', 'Leyenda — Multijugador', 'Hasta 4 jugadores · 40 vidas.', ['#a46bff', '#3b1a78', '#dcc8ff'], () => modeMenu('commander')),
-    mcard('book', 'Grimorio', 'Encantamiento — Saber', 'Reglas, palabras clave y mazos.', ['#4a8dff', '#163a7a', '#bcd6ff'], () => rulesScreen()),
-  ];
-  cards.forEach((t, i) => { t.style.setProperty('--i', i - 2); t.style.setProperty('--a', Math.abs(i - 2)); });
-  // partículas del holograma y luciérnagas
-  const motes = Array.from({ length: 26 }, () => h('i', { style: { left: (Math.random() * 100).toFixed(1) + '%', animationDelay: (-Math.random() * 6).toFixed(2) + 's', animationDuration: (3 + Math.random() * 4).toFixed(2) + 's', '--s': (0.5 + Math.random()).toFixed(2) } }));
-  const flies = Array.from({ length: 18 }, () => h('i', { style: { left: (Math.random() * 100).toFixed(1) + '%', top: (35 + Math.random() * 60).toFixed(1) + '%', animationDelay: (-Math.random() * 9).toFixed(2) + 's', animationDuration: (6 + Math.random() * 6).toFixed(2) + 's' } }));
-  clear(app).append(h('div', { class: 'screen menu menu3' },
-    h('div', { class: 'nebula' }), h('div', { class: 'stars' }), h('div', { class: 'stars s2' }),
-    h('div', { class: 'rune-halo', html: RUNE_HALO }),
-    h('div', { class: 'mist' }), h('div', { class: 'fireflies' }, flies),
-    h('div', { class: 'menu-head' },
-      h('div', { class: 'compass', html: COMPASS }),
-      logo(),
-      h('div', { class: 'logo-sub' }, 'Juega con tus cartas físicas. La cámara hace el resto.'),
-      h('div', { class: 'divider', html: DIVIDER })),
-    // holograma: móvil en 3D y haz de luz que proyecta las cartas
-    h('div', { class: 'mh-stage' },
-      h('div', { class: 'mh-cone' }, h('i', { class: 'core' }), h('i', { class: 'scan' }), h('div', { class: 'mh-motes' }, motes),
-        h('i', { class: 'ring r1' }), h('i', { class: 'ring r2' }), h('i', { class: 'ring r3' })),
-      h('div', { class: 'phone3d' },
-        h('div', { class: 'ph-body' },
-          h('div', { class: 'ph-screen' }, h('div', { class: 'ph-runes', html: FLOOR_RING }), h('i', { class: 'ph-glare' })),
-          h('i', { class: 'ph-notch' })),
-        h('i', { class: 'ph-shadow' }))),
-    h('div', { class: 'menu-fan' }, cards),
-    h('div', { class: 'menu-corner' },
-      h('div', { class: 'plate' },
-        h('label', {}, 'Planeswalker'),
-        h('div', { class: 'np-row' }, icon('person'), nameInput)),
-      h('div', { class: 'menu-btns' },
-        accountBtn,
-        h('button', { class: 'gem small bronze', onClick: calibrateFromMenu }, icon('eye'), 'Ajustar mesa'),
-        h('button', { class: 'gem small bronze', onClick: openMenuSettings }, icon('gear'), 'Ajustes'),
-      ),
-      dbLine(),
-    ),
-  ));
+  homeScreen(app, hubActions());
+}
+const goPlay = () => (unlocked(getProgress()) ? playScreen(app, hubActions()) : menu());
+function navGo(id) {
+  const p = getProgress();
+  if (id === 'home') return menu();
+  if (id === 'profile') return accountsEnabled() ? openAccount({ app, subScreen, onBack: menu }) : nameSheet();
+  if (id === 'decks') return openLibrary({ app, subScreen, onBack: menu, tab: 'decks' });
+  if (id === 'library') return openLibrary({ app, subScreen, onBack: menu, tab: 'coll' });
+  if (id === 'grimoire') return rulesScreen();
+  if (id === 'path') return pathScreen(app, hubActions());
+  if (!unlocked(p)) { toast(LOCK_MSG(p), 'info'); return; }
+  if (id === 'play') return playScreen(app, hubActions());
+  if (id === 'shop') return toast('La tienda de sobres llega muy pronto: ve ahorrando oro.', 'info');
+}
+/** Sin cuentas: tu nombre de Planeswalker. */
+function nameSheet() {
+  const input = h('input', { class: 'field-input', placeholder: 'Tu nombre de Planeswalker', value: getName(), maxLength: 18 });
+  const close = sheet(h('div', {}, h('h3', {}, 'Tu perfil'), h('div', { class: 'field-label' }, 'Nombre'), input,
+    h('div', { class: 'actions' }, h('button', { class: 'act primary', onClick: () => { setName(input.value.trim()); close(); toast('Guardado.'); } }, 'Guardar'))));
+}
+
+// ------------------------------------------------------- Camino del Aprendiz
+const STARTER = (c) => BOT_DECKS[c].label;
+/** Antes de cada batalla del camino: quién es el rival y con qué mazo juegas. */
+function campaignSetup(i, preDeck = null) {
+  const st = CAMPAIGN[i];
+  if (!st) return menu();
+  let pick = preDeck ? 'deck:' + preDeck : 'starter:' + (localStorage.getItem('mtgvr-starter') || 'G');
+  const decks = savedDecks().filter((d) => d.n >= 20);
+  const render = () => {
+    const opt = (id, label) => h('button', { class: 'sigil-opt' + (pick === id ? ' on' : ''), onClick: () => { pick = id; render(); } }, label);
+    clear(app).append(subScreen(`Batalla ${i + 1} de ${CAMPAIGN_LEN}`, () => pathScreen(app, hubActions()),
+      h('div', { class: 'panel setup-panel camp-setup' },
+        h('div', { class: 'camp-foe', 'data-c': st.color },
+          h('div', { class: 'camp-medal' }, st.boss ? icon('crown') : icon('golem')),
+          h('div', {}, h('small', {}, st.title), h('h3', {}, st.name), h('p', {}, st.blurb))),
+        h('p', { class: 'muted' }, '💡 ' + st.tip),
+        h('p', { class: 'camp-goal' }, st.boss ? '🏆 Objetivo: ganarle. Recompensa: ' : '🎯 Objetivo: terminar la partida (ganes o pierdas). Recompensa: ', coin(), ` ${st.reward} de oro`),
+        h('div', { class: 'field-label' }, 'Tu mazo'),
+        h('p', { class: 'muted' }, 'Los mazos de iniciación se juegan sin cámara, tocando las cartas en pantalla.'),
+        h('div', { class: 'seg wrap' }, COLORS.map((c) => opt('starter:' + c, [h('span', { class: 'pip', style: { background: manaColor(c), fontSize: '16px' } }), ' ' + STARTER(c)]))),
+        decks.length ? h('div', { class: 'seg wrap' }, decks.map((d) => opt('deck:' + d.id, `🃏 ${d.name} (${d.n})`))) : null,
+        h('div', { class: 'seg wrap' }, opt('physical', '📷 Mis cartas físicas (con la cámara)')),
+        pick !== 'physical' ? playmatPicker(render) : null,
+        h('button', { class: 'gem wide', onClick: () => startCampaignGame(i, pick) }, st.boss ? '¡Desafiar al jefe!' : '¡A la batalla!'))));
+  };
+  render();
+}
+
+async function startCampaignGame(i, pick) {
+  const st = CAMPAIGN[i];
+  let virtual = null;
+  if (pick !== 'physical') {
+    try { await loadCardDb(); } catch { toast('No se ha podido abrir la base de cartas.', 'warn'); return; }
+    if (pick.startsWith('deck:')) virtual = virtualDeckOf(pick.slice(5));
+    else {
+      const c = pick.slice(8);
+      try { localStorage.setItem('mtgvr-starter', c); } catch { /* */ }
+      const cards = [];
+      const list = BOT_DECKS[c].list;
+      while (cards.length < 60) for (const [name, n] of list) for (let k = 0; k < n && cards.length < 60; k++) cards.push(cardByName(name) || localCard(name));
+      virtual = { cards: cards.filter(Boolean), commander: null };
+    }
+    if (!virtual || virtual.cards.length < 8) { toast('Ese mazo no tiene cartas suficientes.', 'warn'); return; }
+  }
+  const players = [{ id: 'me', name: myName(), virtual: !!virtual }, { ...botPlayer(0, st.color, '1v1', st.level), name: st.name }];
+  const state = createGame({ mode: '1v1', players });
+  if (st.myLife) state.players[0].life = st.myLife;
+  return mountTable(app, new Session({ role: 'local', state, me: 'me' }), {
+    onExit: () => pathScreen(app, hubActions()),
+    virtual,
+    onEnd: ({ won }) => campaignEnd(i, won),
+  });
+}
+
+/** Al terminar una batalla del camino: guarda el progreso y dice qué has ganado. */
+function campaignEnd(i, won) {
+  const before = getProgress();
+  const r = campaignResult(before, i, won);
+  setProgress(r.progress);
+  const st = CAMPAIGN[i];
+  const lines = [];
+  if (r.passed) lines.push(st.boss ? `¡Has vencido al ${st.name}!` : `Batalla ${i + 1} superada.`);
+  else if (st.boss && !won && i === before.campaign) lines.push('Al jefe hay que ganarle. ¡Inténtalo otra vez, tienes 30 vidas!');
+  if (r.gold) lines.push(h('span', {}, '+', coin(), ` ${r.gold} de oro`));
+  if (r.unlockedNow) lines.push('🔓 ¡Camino del Aprendiz completado! Ya tienes desbloqueados los duelos libres, Commander, el juego online y la tienda.');
+  else if (r.passed && r.progress.campaign < CAMPAIGN_LEN) lines.push(`Siguiente: ${CAMPAIGN[r.progress.campaign].name}.`);
+  return h('div', { class: 'camp-reward' + (r.unlockedNow ? ' big' : '') }, lines.map((l) => h('p', {}, l)));
+}
+
+/** Partida normal contra bots: oro si ganas. */
+function botGameEnd(won) {
+  const r = gameResult(getProgress(), 'bot', won);
+  setProgress(r.progress);
+  return r.gold ? h('div', { class: 'camp-reward' }, h('p', {}, '+', coin(), ` ${r.gold} de oro`)) : null;
 }
 
 function modeMenu(mode) {
   const label = mode === 'commander' ? 'Commander' : 'Duelo';
-  clear(app).append(subScreen(label, menu, h('div', { class: 'menu-right' },
+  clear(app).append(subScreen(label, goPlay, h('div', { class: 'menu-right' },
     tarot('golem', mode === 'commander' ? 'Contra golems' : 'Contra un golem', 'Practica contra la máquina', '#2e9a5b', () => botSetup(mode)),
     tarot('portal', 'Abrir portal', 'Crea una sala para tus amigos', '#d9ad55', () => hostLobby(mode)),
     tarot('link', 'Cruzar portal', 'Únete con el código de un amigo', '#2a5fb8', joinScreen),
@@ -508,7 +561,7 @@ async function startBotGame(mode, nBots, color, level = 'normal', deckId = null)
   const players = [{ id: 'me', name: myName(), virtual: !!virtual, ...(virtual && virtual.commander && mode === 'commander' ? { commander: virtual.commander } : {}) }];
   for (let i = 0; i < nBots; i++) players.push(botPlayer(i, colors[i % colors.length], mode, level));
   const state = createGame({ mode, players });
-  return mountTable(app, new Session({ role: 'local', state, me: 'me' }), { onExit: menu, virtual });
+  return mountTable(app, new Session({ role: 'local', state, me: 'me' }), { onExit: goPlay, virtual, onEnd: ({ won }) => botGameEnd(won) });
 }
 
 /** Elegir el tapete (fondo de la mesa sin cámara). */
@@ -530,6 +583,7 @@ function playmatPicker(rerender) {
 // «▶ Jugar sin cámara» desde un mazo de la biblioteca
 window.addEventListener('invoka:play-deck', (e) => {
   const d = savedDecks().find((x) => x.id === e.detail);
+  if (!unlocked(getProgress())) { toast('Mientras completas el Camino del Aprendiz, tus mazos se juegan en sus batallas.', 'info'); campaignSetup(getProgress().campaign, e.detail); return; }
   botSetup(d && d.format === 'commander' ? 'commander' : '1v1', e.detail);
 });
 
@@ -797,7 +851,7 @@ if (accountsEnabled()) {
     clearTimeout(t);
     t = setTimeout(() => pushLibrary(lib).catch(() => toast('No se pudo guardar la biblioteca en tu perfil (¿sin conexión?). Se guardará cuando vuelvas a entrar.', 'warn')), 1500);
   });
-  onAccountChange(() => { if (document.querySelector('.screen.menu')) menu(); });
+  onAccountChange(() => { if (document.querySelector('.screen.hub-home')) menu(); });
 }
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

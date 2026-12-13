@@ -13,5 +13,13 @@ test('unir la biblioteca del dispositivo con la del perfil', () => {
   const m2 = mergeLibraries(local, { ...remote, deleted: ['a'] });
   assert.ok(!m2.decks.some((d) => d.id === 'a'));
   // biblioteca vacía en el dispositivo: se usa la del perfil
-  assert.equal(mergeLibraries({ decks: [], collection: {} }, remote), remote);
+  const m3 = mergeLibraries({ decks: [], collection: {} }, remote);
+  assert.deepEqual(m3.decks, remote.decks);
+  assert.deepEqual(m3.collection, remote.collection);
+  // una cuenta de antes del Camino del Aprendiz (con mazos) queda desbloqueada
+  assert.ok(m3.progress.legacy);
+  // el progreso se une: lo mayor de cada dispositivo
+  const m4 = mergeLibraries({ ...local, progress: { campaign: 3, gold: 400 } }, { ...remote, progress: { campaign: 1, gold: 900 } });
+  assert.equal(m4.progress.campaign, 3);
+  assert.equal(m4.progress.gold, 900);
 });

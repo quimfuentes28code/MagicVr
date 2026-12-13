@@ -93,3 +93,21 @@ export function applyFilter(list, f, priceOf = () => null) {
   out = out.slice().sort(cmp);
   return out;
 }
+
+/** Página `page` (desde 0) de una lista con `per` elementos por página. */
+export function paginate(list, page, per) {
+  const pages = Math.max(1, Math.ceil(list.length / per));
+  const p = Math.max(0, Math.min(pages - 1, page | 0));
+  return { items: list.slice(p * per, p * per + per), page: p, pages };
+}
+
+/** Cuántas cartas distintas hay de cada tipo, color y coste (para los contadores de los filtros). */
+export function filterCounts(list) {
+  const out = { types: {}, colors: {}, cmc: {} };
+  for (const [, e] of list) {
+    for (const [id] of TYPES) if (typeOk(e, id)) out.types[id] = (out.types[id] || 0) + 1;
+    for (const [id] of COLORS) if (colorOk(e, id)) out.colors[id] = (out.colors[id] || 0) + 1;
+    for (const id of CMCS) if (cmcOk(e, id)) out.cmc[id] = (out.cmc[id] || 0) + 1;
+  }
+  return out;
+}

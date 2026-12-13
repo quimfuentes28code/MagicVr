@@ -45,3 +45,18 @@ test('filtro foil: sólo las entradas con copias foil', () => {
   const f = { ...emptyFilter(), types: ['foil'] };
   assert.deepEqual(applyFilter(list, f).map(([k]) => k), ['a']);
 });
+
+test('páginas y contadores de los filtros', async () => {
+  const { paginate, filterCounts } = await import('../src/libfilter.js');
+  const l = Array.from({ length: 45 }, (_, i) => i);
+  assert.deepEqual(paginate(l, 0, 20).items.length, 20);
+  assert.equal(paginate(l, 2, 20).items.length, 5);
+  assert.equal(paginate(l, 9, 20).page, 2);
+  assert.equal(paginate([], 3, 20).pages, 1);
+  const c = filterCounts([['a', { type: 'Creature — Elf', colors: ['G'], cmc: 1 }], ['b', { type: 'Instant', colors: ['G', 'U'], cmc: 2, foil: 1 }]]);
+  assert.equal(c.types.creature, 1);
+  assert.equal(c.types.foil, 1);
+  assert.equal(c.colors.G, 2);
+  assert.equal(c.colors.M, 1);
+  assert.equal(c.cmc['2'], 1);
+});

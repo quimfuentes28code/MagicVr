@@ -5,3 +5,4 @@ public/ocr
 public/carddb.json
 __pycache__
 .cardhash-cache
+public/combos.json

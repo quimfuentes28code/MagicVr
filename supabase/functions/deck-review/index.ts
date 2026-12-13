@@ -1,0 +1,96 @@
+// Invoka AR · revisión de mazos con IA (gratis para quien usa la app).
+//
+// La app manda el mazo y las cartas de la colección que podrían entrar; esta
+// función se lo pasa a una IA con capa gratuita y devuelve consejos y cambios
+// (sólo con cartas de esa colección). Las claves de las IA viven como secretos
+// de Supabase, nunca en la app: el jugador no paga ni pone ninguna cuenta.
+//
+// Secretos (Supabase → Edge Functions → Secrets). Con uno basta; si hay varios,
+// se prueban en orden cuando uno agota su cupo gratuito:
+//   GROQ_API_KEY        (console.groq.com, gratis sin tarjeta)   GROQ_MODEL opcional
+//   GEMINI_API_KEY      (aistudio.google.com, gratis)            GEMINI_MODEL opcional
+//   OPENROUTER_API_KEY  (openrouter.ai, modelos «free»)          OPENROUTER_MODEL opcional
+// SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY los pone Supabase solo.
+// Tabla de límites: supabase/deckreview.sql.
+
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import { cleanRequest, buildMessages, parseReply, sanitizeReview, rateDecision, providersFrom } from './logic.js';
+
+const env = (k: string) => Deno.env.get(k) || '';
+const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+const fail = (error: string, status = 400) => json({ ok: false, error }, status);
+const dayAgo = () => new Date(Date.now() - 24 * 3600e3).toISOString();
+const clientIp = (h: Headers) => (String(h.get('x-forwarded-for') || '').split(',')[0] || h.get('x-real-ip') || 'desconocida').trim();
+
+async function userId(req: Request): Promise<string | null> {
+  const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!token || token.startsWith('sb_') || token.split('.').length !== 3) return null;
+  try { const { data } = await db.auth.getUser(token); return data.user?.id || null; } catch { return null; }
+}
+
+async function allowed(ip: string, user: string | null) {
+  const base = () => db.from('deck_reviews').select('id', { count: 'exact', head: true }).gte('created_at', dayAgo());
+  const [a, b, c] = await Promise.all([
+    base().eq('ip', ip),
+    user ? base().eq('user_id', user) : Promise.resolve({ count: 0 }),
+    base(),
+  ]);
+  return rateDecision({ byIp: a.count || 0, byUser: (b as any).count || 0, total: c.count || 0 });
+}
+
+async function ask(messages: unknown[]) {
+  const providers = providersFrom(env);
+  if (!providers.length) throw Object.assign(new Error('Sin IA configurada'), { status: 503 });
+  let last: unknown = null;
+  for (const p of providers) {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 55000);
+      const r = await fetch(p.url, {
+        method: 'POST',
+        signal: ctrl.signal,
+        headers: { Authorization: 'Bearer ' + p.key, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://github.com/quimfuentes28code/MagicVr', 'X-Title': 'Invoka AR' },
+        body: JSON.stringify({ model: p.model, messages, temperature: 0.4, max_tokens: 1800, response_format: { type: 'json_object' } }),
+      }).finally(() => clearTimeout(timer));
+      const j = await r.json().catch(() => null);
+      if (!r.ok) { last = `${p.name} ${r.status}: ${j?.error?.message || ''}`; console.warn(last); continue; }
+      const text = j?.choices?.[0]?.message?.content || '';
+      const parsed = parseReply(text);
+      if (parsed) return { parsed, provider: p.name };
+      last = `${p.name}: respuesta sin JSON`;
+    } catch (e) { last = `${p.name}: ${e}`; console.warn(last); }
+  }
+  throw new Error(String(last || 'Sin respuesta'));
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (req.method !== 'POST') return fail('Método no permitido.', 405);
+  if (Number(req.headers.get('content-length') || 0) > 200_000) return fail('El mazo es demasiado grande.', 413);
+  let body: any;
+  try { body = await req.json(); } catch { return fail('Petición no válida.'); }
+  const c = cleanRequest(body);
+  if (!c.ok) return fail(c.error!);
+  const ip = clientIp(req.headers);
+  const user = await userId(req);
+  try {
+    const gate = await allowed(ip, user);
+    if (!gate.ok) return fail(gate.reason!, 429);
+    await db.from('deck_reviews').insert({ ip, user_id: user });
+    const { parsed, provider } = await ask(buildMessages(c.req!));
+    const review = sanitizeReview(parsed, c.req!.deck.map((x) => x.name), c.req!.pool.map((x) => x.name));
+    if (!review) return fail('La IA no ha dado una respuesta válida. Prueba otra vez.', 502);
+    return json({ ok: true, review, provider });
+  } catch (e: any) {
+    console.error(e);
+    if (e?.status === 503) return fail('La revisión con IA no está configurada.', 503);
+    return fail('Las IA gratuitas están saturadas ahora mismo. Prueba en un rato.', 502);
+  }
+});

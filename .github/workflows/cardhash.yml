@@ -1,0 +1,60 @@
+name: Huellas de cartas
+
+# Regenera public/cardhash.bin (la huella visual de cada ilustración de Magic, que
+# usa la cámara para reconocer las cartas) con los datos más recientes de Scryfall,
+# para que las cartas y versiones nuevas (sets, reimpresiones, Starter Collection...)
+# se reconozcan. Lo hace cada mes, cuando cambia el script y a mano desde Actions.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 3 * *'
+  push:
+    paths:
+      - scripts/build-cardhash.py
+      - .github/workflows/cardhash.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cardhash-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cardhash:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pillow numpy
+      # Las imágenes no cambian: se guardan entre ejecuciones (los datos de Scryfall
+      # sí se descargan siempre de nuevo).
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .cardhash-cache/img
+            .cardhash-cache/img_es
+          key: cardhash-img-${{ github.run_id }}
+          restore-keys: cardhash-img-
+      - name: Calcular las huellas
+        run: python3 scripts/build-cardhash.py .cardhash-cache
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Comprobar que la app lee el archivo
+        run: node --test test/recognize.test.js
+      - name: Guardar el archivo nuevo
+        run: |
+          if git diff --quiet -- public/cardhash.bin; then
+            echo "Sin cambios."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898333+github-actions[bot]@users.noreply.github.com"
+          git add public/cardhash.bin
+          git commit -m "Actualizar huellas de cartas (Scryfall)"
+          git push

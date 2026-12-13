@@ -114,3 +114,41 @@ export function mainPrice(p) {
   return null;
 }
 export const PRICE_NOTE = 'Precio de tendencia de Cardmarket (vía Scryfall), se actualiza una vez al día.';
+
+// ------------------------------------------------ edición de cada impresión
+// (para las estadísticas y el álbum por ediciones). No cambia nunca: se guarda siempre.
+const PI_KEY = 'mtgvr-prints-v1';
+const printInfo = new Map();
+try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem(PI_KEY) || '{}'))) printInfo.set(k, v); } catch { /* */ }
+const persistPI = () => { try { localStorage.setItem(PI_KEY, JSON.stringify(Object.fromEntries([...printInfo.entries()].slice(-20000)))); } catch { /* */ } };
+
+/** Edición, número y rareza de cada impresión. Devuelve Map(scryfallId -> { set, setName, num, rarity }). */
+export async function getPrintInfo(list, onProgress) {
+  const ids = [...new Set(list.map(printIdOf).filter(Boolean))];
+  const todo = ids.filter((id) => !printInfo.has(id));
+  for (let i = 0; i < todo.length; i += 75) {
+    const chunk = todo.slice(i, i + 75);
+    try {
+      const r = await call('/cards/collection', { method: 'POST', body: JSON.stringify({ identifiers: chunk.map((id) => ({ id })) }) });
+      for (const c of r.data || []) printInfo.set(c.id, { set: c.set, setName: c.set_name, num: c.collector_number, rarity: c.rarity });
+    } catch { break; } // sin conexión: lo que haya
+    onProgress && onProgress((ids.length - todo.length + i + chunk.length) / ids.length);
+  }
+  if (todo.length) persistPI();
+  return new Map(ids.filter((id) => printInfo.has(id)).map((id) => [id, printInfo.get(id)]));
+}
+
+const SETS_KEY = 'mtgvr-sets-v1';
+/** Ediciones de Magic: Map(código -> { name, size, icon, released }). Se guarda una semana. */
+export async function getSets() {
+  try {
+    const c = JSON.parse(localStorage.getItem(SETS_KEY) || 'null');
+    if (c && Date.now() - c.t < 7 * 86400e3) return new Map(c.sets);
+  } catch { /* */ }
+  try {
+    const r = await call('/sets');
+    const sets = (r.data || []).map((s) => [s.code, { name: s.name, size: s.printed_size || s.card_count || 0, icon: s.icon_svg_uri, released: s.released_at || '' }]);
+    try { localStorage.setItem(SETS_KEY, JSON.stringify({ t: Date.now(), sets })); } catch { /* */ }
+    return new Map(sets);
+  } catch { return new Map(); }
+}

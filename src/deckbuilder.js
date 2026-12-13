@@ -6,6 +6,12 @@
 // con el resto de cartas (tribus, fichas, contadores…) y el estilo del mazo.
 // Lógica pura (sin pantalla): la usan src/ui/deckcreator.js y los tests.
 
+import { synergyTracker, AXES } from './synergy.js';
+
+// Combos conocidos (los carga src/combos.js desde public/combos.json): [{ cards: [oracle ids], result, cmd }]
+let KNOWN_COMBOS = [];
+export function setCombos(list) { KNOWN_COMBOS = Array.isArray(list) ? list : []; }
+
 export const COLORS = ['W', 'U', 'B', 'R', 'G'];
 export const BASICS = { W: 'Plains', U: 'Island', B: 'Swamp', R: 'Mountain', G: 'Forest' };
 const BASIC_NAMES = new Set(Object.values(BASICS).concat(['Wastes']));
@@ -262,10 +268,14 @@ function guessStyle(cards) {
 }
 
 /** Puntuación de una carta en el contexto del mazo que se está montando. */
-function contextScore(card, st, P, themes, tribe, style, format, copyIdx, noise, tribeW = 1, pref = null) {
+function contextScore(card, st, P, themes, tribe, style, format, copyIdx, noise, tribeW = 1, pref = null, syn = null, combo = null) {
   const cls = card._cls || (card._cls = classify(card));
   let s = baseScore(card, style, format) + noise;
   const why = [];
+  // sinergias carta a carta (motores ↔ beneficiarias); sólo cuenta la primera copia entera
+  if (syn) { const r = syn.score(card); s += copyIdx ? r.s * 0.4 : r.s; why.push(...r.why); }
+  // combos conocidos: sus piezas suben, y mucho si ya está la otra mitad
+  if (combo && !copyIdx) { const r = combo(card); s += r.s; why.push(...r.why); }
   // preferencias pedidas (asistente): temas, papeles, potencia
   if (pref) {
     const cmc = card.cmc || 0;
@@ -315,6 +325,15 @@ function addToState(st, card, n = 1) {
 export function reasonOf(card, why = []) {
   const cls = card._cls || (card._cls = classify(card));
   const out = [];
+  // lo más interesante primero: combos y parejas que funcionan juntas
+  const combo = why.find((w) => w.startsWith('combo:'));
+  if (combo) out.push('combo con ' + combo.slice(6));
+  const pair = why.find((w) => w.startsWith('pair:'));
+  if (pair) {
+    const rest = pair.slice(5);
+    const a = rest.split(':')[0];
+    out.push(`combina con ${rest.slice(a.length + 1)} (${AXES[a] ? AXES[a].es : a})`);
+  }
   for (const r of ['removal', 'sweeper', 'counter', 'draw', 'ramp', 'tutor', 'tokens', 'anthem', 'protection']) if (cls.roles.has(r)) out.push(ROLE_ES[r]);
   if (why.includes('tribe')) out.push('sinergia de tribu');
   for (const w of why) if (w.startsWith('syn:')) out.push('sinergia: ' + THEME_ES[w.slice(4)]);
@@ -497,11 +516,32 @@ export function buildDeck(pool, opts = {}) {
   // tierras: el número depende del estilo y de lo cara que salga la curva
   const st = emptyState();
   const chosen = new Map(); // id -> { card, n, why }
+  // sinergias carta a carta: motores ↔ beneficiarias (ver src/synergy.js)
+  const syn = synergyTracker(cands.map((x) => x.card));
+  if (commander) syn.add(commander.card, 1);
   for (const b of opts.base || []) {
     if (b.card.isLand) continue;
     chosen.set(b.card.id, { card: b.card, n: b.n, why: [], fixed: true });
     addToState(st, b.card, b.n);
+    syn.add(b.card, b.n);
   }
+  // combos conocidos (Commander Spellbook) cuyas piezas están TODAS en tu colección
+  const nameOf = new Map(pool.map((x) => [x.card.id, x.card.printedName || x.card.name]));
+  const usable = new Set([...cands.map((x) => x.card.id), ...(commander ? [commander.card.id] : []), ...[...chosen.keys()]]);
+  const combos = (opts.combos || KNOWN_COMBOS.filter((c) => format !== 'commander' || c.cmd !== false)).filter((c) => c.cards.length >= 2 && c.cards.every((id) => usable.has(id)));
+  const inDeck = (id) => chosen.has(id) || (commander && commander.card.id === id);
+  const comboFn = combos.length ? (card) => {
+    let best = 0;
+    let why = null;
+    for (const c of combos) {
+      if (!c.cards.includes(card.id)) continue;
+      const have = c.cards.filter((id) => id !== card.id && inDeck(id)).length;
+      // ya hay otras piezas: completar el combo vale mucho; si no, un empujón
+      const v = (have ? 3 + 2.5 * have / (c.cards.length - 1) : 1) * (pref.power ? 1.6 : 1);
+      if (v > best) { best = v; why = 'combo:' + c.cards.filter((id) => id !== card.id).map((id) => nameOf.get(id)).join(' + '); }
+    }
+    return { s: best, why: why ? [why] : [] };
+  } : null;
   const noiseOf = new Map(cands.map((x) => [x.card.id, noise(x.card.id)]));
   const nonlandTarget = P.size - P.lands - (commander ? 1 : 0);
   const order = []; // orden en que se añadieron (para poder quitar la última)
@@ -513,7 +553,7 @@ export function buildDeck(pool, opts = {}) {
       const legendCap = format === 'commander' ? 1 : x.card.isLegendary ? 2 : P.maxCopies;
       if (n >= Math.min(x.owned, legendCap)) continue;
       if (wantCrea != null && (x.card.isCreature ? st.creatures >= wantCrea : st.count - st.creatures >= wantSpells)) continue;
-      const { s, why } = contextScore(x.card, st, P, themes, tribeFinal, style, format, n, noiseOf.get(x.card.id), tribe ? tribeWeight : 0.8, pref);
+      const { s, why } = contextScore(x.card, st, P, themes, tribeFinal, style, format, n, noiseOf.get(x.card.id), tribe ? tribeWeight : 0.8, pref, syn, comboFn);
       if (!best || s > best.s) best = { x, s, why };
     }
     if (!best) return false;
@@ -521,6 +561,7 @@ export function buildDeck(pool, opts = {}) {
     if (cur) cur.n++;
     else chosen.set(best.x.card.id, { card: best.x.card, n: 1, why: best.why });
     addToState(st, best.x.card, 1);
+    syn.add(best.x.card, 1);
     order.push(best.x.card.id);
     return true;
   };
@@ -536,6 +577,7 @@ export function buildDeck(pool, opts = {}) {
       const p = chosen.get(id);
       p.n--;
       addToState(st, p.card, -1);
+      syn.add(p.card, -1);
       if (!p.n) chosen.delete(id);
       landCount++;
     }
@@ -565,6 +607,10 @@ export function buildDeck(pool, opts = {}) {
     lands: lands.nonbasic,
     basics: lands.basics,
     themes: Object.keys(themes).sort((a, b) => themes[b] - themes[a]),
+    // planes del mazo: qué cartas los ponen en marcha y cuáles se benefician
+    synergy: syn.summary().map((x) => ({ axis: x.axis, label: x.label, enablers: x.enablers.map((e) => e.name), payoffs: x.payoffs.map((e) => e.name) })),
+    // combos completos dentro del mazo
+    combos: combos.filter((c) => c.cards.every(inDeck)).map((c) => ({ cards: c.cards.map((id) => nameOf.get(id)), result: c.result || [], steps: c.steps || '' })),
     tribe: tribeFinal && (tribe ? tribeWeight >= 0.5 : true) ? tribeFinal : null,
     stats: deckStats([...picks.map((p) => ({ card: p.card, n: p.n }))]),
     total: (commander ? 1 : 0) + st.count + landN,

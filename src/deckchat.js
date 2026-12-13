@@ -253,6 +253,8 @@ function deckReply(d, o) {
   if (d.tribe) how.push(`sinergia de ${TRIBE_ES[d.tribe] || d.tribe}`);
   if (how.length) lines.push('Cómo lo he hecho: ' + how.join('; ') + '.');
   if (o.colors && o.colors.length && d.format === 'commander' && d.commander && o.colors.join('') !== d.colors.join('')) lines.push(`No tienes un comandante exactamente ${colorsText(o.colors)}, así que he usado el que mejor encaja.`);
+  for (const c of (d.combos || []).slice(0, 2)) lines.push(`🔗 Combo: ${c.cards.join(' + ')}${c.result.length ? ' → ' + c.result.join(', ') : ''}.`);
+  for (const x of (d.synergy || []).slice(0, 2)) lines.push(`⚙ Plan de ${x.label}: ${[...new Set(x.enablers)].slice(0, 3).join(', ')} lo ponen en marcha y ${[...new Set(x.payoffs)].slice(0, 3).join(', ')} sacan provecho.`);
   lines.push('Cartas clave:');
   for (const s of keyCards(d)) lines.push(`• ${s.n > 1 ? s.n + '× ' : ''}${nameOf(s.card)} — ${s.reason}`);
   for (const w of d.warnings) lines.push('⚠ ' + w);

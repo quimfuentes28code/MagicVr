@@ -1,0 +1,61 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { cleanRequest, buildMessages, parseReply, sanitizeReview, rateDecision, providersFrom, LIMITS } from '../supabase/functions/deck-review/logic.js';
+
+const card = (name, extra = {}) => ({ name, n: 1, cost: '{1}{B}', type: 'Creature — Vampire', text: 'Algo.', ...extra });
+const deck = ['Blood Artist', 'Viscera Seer', 'Murder', 'Duress', 'Gravecrawler', 'Night\'s Whisper'].map((n) => card(n));
+const pool = ['Zulaport Cutthroat', 'Carrion Feeder', 'Demonic Pact'].map((n) => card(n));
+
+test('valida y recorta la petición', () => {
+  assert.equal(cleanRequest(null).ok, false);
+  assert.equal(cleanRequest({ deck: [card('A')] }).ok, false);
+  const r = cleanRequest({ format: 'commander', colors: ['B', 'X'], deck, pool: [...pool, { nope: 1 }], lands: 999 });
+  assert.ok(r.ok);
+  assert.equal(r.req.format, 'commander');
+  assert.deepEqual(r.req.colors, ['B']);
+  assert.equal(r.req.pool.length, 3);
+  assert.equal(r.req.lands, 60);
+  const long = cleanRequest({ deck: [...deck, card('X', { text: 'a'.repeat(5000) })] });
+  assert.ok(long.req.deck.at(-1).text.length <= LIMITS.maxLine);
+});
+
+test('la IA recibe el mazo y SOLO las cartas de la colección para cambiar', () => {
+  const { req } = cleanRequest({ format: '1v1', colors: ['B'], deck, pool });
+  const [sys, user] = buildMessages(req);
+  assert.match(sys.content, /Solo puedes proponer meter cartas que aparezcan en la lista/);
+  assert.match(sys.content, /nunca recomiendes cartas genéricas/);
+  assert.match(user.content, /Zulaport Cutthroat/);
+  assert.match(user.content, /MAZO/);
+});
+
+test('lee el JSON aunque venga envuelto', () => {
+  assert.deepEqual(parseReply('```json\n{"plan":"x"}\n```'), { plan: 'x' });
+  assert.deepEqual(parseReply('Claro: {"a":1} espero que ayude'), { a: 1 });
+  assert.equal(parseReply('nada'), null);
+});
+
+test('descarta los cambios con cartas que no tienes', () => {
+  const r = sanitizeReview({
+    plan: 'Drenar con muertes.', nota: 8,
+    cambios: [
+      { sacar: 'Duress', meter: 'Zulaport Cutthroat', motivo: 'Otra copia del efecto de Blood Artist.' },
+      { sacar: 'Murder', meter: 'Sol Ring', motivo: 'Genérica: no la tiene.' },
+      { sacar: 'Carta inventada', meter: 'Carrion Feeder', motivo: 'No está en el mazo.' },
+      { sacar: 'murder', meter: 'demonic pact', motivo: 'Sin mayúsculas también vale.' },
+    ],
+    sinergias: [{ cartas: ['Blood Artist', 'Viscera Seer'], explicacion: 'Sacrificas y drenas.' }],
+  }, deck.map((d) => d.name), pool.map((p) => p.name));
+  assert.deepEqual(r.swaps.map((s) => [s.out, s.in]), [['Duress', 'Zulaport Cutthroat'], ['Murder', 'Demonic Pact']]);
+  assert.equal(r.score, 8);
+  assert.equal(r.synergies.length, 1);
+});
+
+test('límites diarios y proveedores gratuitos en orden', () => {
+  assert.equal(rateDecision({ byIp: 0 }).ok, true);
+  assert.equal(rateDecision({ byIp: LIMITS.perIpPerDay }).ok, false);
+  assert.equal(rateDecision({ total: LIMITS.globalPerDay }).ok, false);
+  const env = { GROQ_API_KEY: 'g', OPENROUTER_API_KEY: 'o' };
+  const p = providersFrom((k) => env[k] || '');
+  assert.deepEqual(p.map((x) => x.name), ['Groq', 'OpenRouter']);
+  assert.equal(p[1].model, 'openrouter/free');
+});

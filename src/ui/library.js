@@ -63,6 +63,15 @@ export function onLibrarySave(fn) { saveHooks.add(fn); return () => saveHooks.de
 export const getProgress = () => normProgress(lib.progress);
 export function setProgress(p) { lib = load(); lib.progress = normProgress(p); save(); }
 
+/** Cartas de sobres de la tienda: a las virtuales (las foil como foil) y el oro ya cobrado, de una vez. */
+export function receivePack(cards, progress) {
+  lib = load();
+  const store = lib.virtual || (lib.virtual = {});
+  for (const c of cards) addTo(store, c, 1, !!c.foil);
+  lib.progress = normProgress(progress);
+  save();
+}
+
 /** Datos mínimos de una carta para guardarla (con la imagen de SU edición). */
 function entryOf(card) {
   return {
@@ -166,7 +175,8 @@ let goBack = null;
 let shell = null; // (titulo, onBack, ...hijos) => pantalla
 
 /** Abre la biblioteca. mount(el) pinta una pantalla; back vuelve al menú. */
-export function openLibrary({ app, subScreen, onBack, tab = 'decks' }) {
+export function openLibrary({ app, subScreen, onBack, tab = 'decks', kind = null }) {
+  if (kind) { collKind = kind; collPage = 0; selKey = null; try { sessionStorage.setItem(KIND_KEY, kind); } catch { /* */ } }
   root = app;
   goBack = onBack;
   shell = subScreen;

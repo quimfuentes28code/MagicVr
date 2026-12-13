@@ -1,8 +1,16 @@
 {
   "items": [
     {
+      "id": "tienda-sobres",
+      "date": "2026-12-13",
+      "tag": "Novedad",
+      "title": "Abre sobres en la tienda",
+      "text": "Gasta el oro que ganas en las partidas en sobres de cada expansión, con su apertura. Las cartas van a tus Cartas virtuales para probarlas en tus mazos antes de comprarlas.",
+      "art": "Black Lotus"
+    },
+    {
       "id": "2026-12-nueva-interfaz",
-      "date": "2026-12-14",
+      "date": "2026-12-13",
       "tag": "Novedad",
       "title": "Nueva interfaz y el Camino del Aprendiz",
       "text": "Invoka estrena pantalla de inicio, barra de navegación y un camino de 5 batallas contra bots para aprender a jugar paso a paso. ¡Gana oro en cada victoria!",

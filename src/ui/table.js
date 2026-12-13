@@ -75,7 +75,7 @@ export const RUNE_RING = `<svg viewBox="0 0 200 200" fill="none" stroke="#f7dc8f
     }).join('')}
   </g></svg>`;
 
-export function mountTable(root, session, { onExit, calibrate = false, onCalibrated, intro: showIntro = true, voice = null, media = null, virtual = null } = {}) {
+export function mountTable(root, session, { onExit, calibrate = false, onCalibrated, intro: showIntro = true, voice = null, media = null, virtual = null, onEnd = null } = {}) {
   const ui = {
     settings: loadSettings(),
     viewOpp: null,
@@ -1098,6 +1098,9 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
     const won = s.winner === me();
     sfx(won ? 'win' : 'lose');
     const plays = s.log.filter((l) => l.startsWith(player(s, me()).name + ' lanza') || l.startsWith(player(s, me()).name + ' juega')).length;
+    // recompensas (oro, Camino del Aprendiz): una sola vez por partida
+    let extra = null;
+    if (onEnd && !ui.endReported) { ui.endReported = true; try { extra = onEnd({ won }); } catch (e) { console.error(e); } }
     const box = h('div', { class: 'end-screen' + (won ? ' won' : ' lost') },
       h('div', { class: 'end-card parchment' },
         h('div', { class: 'end-title' }, won ? '¡Victoria!' : 'Derrota'),
@@ -1107,6 +1110,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
           h('div', {}, h('b', {}, player(s, me()).life), h('span', {}, 'vidas finales')),
           h('div', {}, h('b', {}, plays), h('span', {}, 'cartas jugadas')),
         ),
+        extra,
         h('div', { class: 'row-btns' },
           h('button', { class: 'act', onClick: () => { box.remove(); openLog(); } }, 'Ver crónica'),
           h('button', { class: 'act primary', onClick: exit }, 'Volver al menú'),

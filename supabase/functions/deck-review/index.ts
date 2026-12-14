@@ -83,7 +83,8 @@ async function ask(messages: unknown[], maxTokens = 1800) {
 async function askWeb(system: string, user: string, maxTokens = 2500) {
   const key = env('GEMINI_API_KEY');
   if (!key) throw new Error('sin Gemini');
-  const models = env('GEMINI_WEB_MODEL') ? [env('GEMINI_WEB_MODEL')] : ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite'];
+  const models = env('GEMINI_WEB_MODEL') ? [env('GEMINI_WEB_MODEL')] : ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
+  const errs: string[] = [];
   let last = '';
   const deadline = Date.now() + 100000;
   for (const model of models) {
@@ -99,23 +100,23 @@ async function askWeb(system: string, user: string, maxTokens = 2500) {
           systemInstruction: { parts: [{ text: system }] },
           contents: [{ role: 'user', parts: [{ text: user }] }],
           tools: [{ google_search: {} }],
-          generationConfig: { temperature: 0.4, maxOutputTokens: maxTokens, thinkingConfig: { thinkingBudget: 1024 } },
+          generationConfig: { temperature: 0.4, maxOutputTokens: maxTokens },
         }),
       }).finally(() => clearTimeout(timer));
       const raw = await r.text().catch(() => '');
       let j: any = null;
       try { j = JSON.parse(raw); } catch { j = null; }
-      if (!r.ok) { last = `Gemini web (${model}) ${r.status}: ${j?.error?.message || raw.slice(0, 160)}`; console.warn(last); continue; }
+      if (!r.ok) { last = `${model} ${r.status}: ${String(j?.error?.message || raw).slice(0, 110)}`; errs.push(last); console.warn(last); continue; }
       const cand = j?.candidates?.[0];
       const text = (cand?.content?.parts || []).map((x: any) => x.text || '').join('').trim();
-      if (!text) { last = `Gemini web (${model}): sin texto`; continue; }
+      if (!text) { last = `${model}: sin texto (${cand?.finishReason || '?'})`; errs.push(last); continue; }
       const sources = (cand?.groundingMetadata?.groundingChunks || []).map((c: any) => c.web).filter((w: any) => w && w.uri)
         .map((w: any) => ({ title: String(w.title || '').slice(0, 80), url: String(w.uri) })).slice(0, 6);
       const queries = (cand?.groundingMetadata?.webSearchQueries || []).slice(0, 6);
       return { text, sources, queries, provider: 'Gemini + Google' };
-    } catch (e) { last = `Gemini web (${model}): ${(e as any)?.name === 'AbortError' ? 'tardó demasiado' : e}`; console.warn(last); }
+    } catch (e) { last = `${model}: ${(e as any)?.name === 'AbortError' ? 'tardó demasiado' : e}`; errs.push(last); console.warn(last); }
   }
-  throw Object.assign(new Error(last || 'sin respuesta'), { detail: last.slice(0, 300) });
+  throw Object.assign(new Error(last || 'sin respuesta'), { detail: errs.join(' || ').slice(0, 600) });
 }
 
 Deno.serve(async (req) => {
@@ -144,7 +145,7 @@ Deno.serve(async (req) => {
         const answer = parseWebAnswer(w.text, r.pool);
         if (answer) return json({ ok: true, answer: { ...answer, sources: w.sources, queries: w.queries, web: true }, provider: w.provider });
         webError = 'respuesta vacía';
-      } catch (e) { webError = String((e as any)?.detail || (e as any)?.message || e).slice(0, 300); console.warn('sin búsqueda web:', webError); }
+      } catch (e) { webError = String((e as any)?.detail || (e as any)?.message || e).slice(0, 600); console.warn('sin búsqueda web:', webError); }
       const { parsed, provider } = await ask(buildAskMessages(r), 1500);
       const answer = sanitizeAnswer(parsed, r.pool);
       if (!answer) return fail('La IA no ha dado una respuesta válida. Prueba otra vez.', 502);

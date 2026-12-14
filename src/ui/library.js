@@ -9,7 +9,7 @@ import { openPicker } from './picker.js';
 import { startCamera, stopCamera, cameraSupported, cameraErrorText } from '../camera.js';
 import { CardWatcher, preloadVision } from '../vision.js';
 import { displayName } from '../engine/game.js';
-import { cardByOracle } from '../carddb.js';
+import { cardByOracle, loadTokenDb, searchTokens } from '../carddb.js';
 import { lockOrientation, isPortrait } from '../orientation.js';
 import { sfx } from './sfx.js';
 import { buzz } from '../native.js';
@@ -69,7 +69,7 @@ function save() {
 export const getLibrary = () => lib;
 export function setLibrary(v) {
   if (!v || !Array.isArray(v.decks)) return;
-  lib = { decks: v.decks, collection: v.collection || {}, virtual: v.virtual || {}, updated: v.updated || Date.now(), deleted: v.deleted || [], progress: progressOf(v) };
+  lib = { decks: v.decks, collection: v.collection || {}, virtual: v.virtual || {}, tokens: v.tokens || {}, updated: v.updated || Date.now(), deleted: v.deleted || [], progress: progressOf(v) };
   trackRemovals('sincronización');
   try { localStorage.setItem(KEY, JSON.stringify(lib)); } catch { /* */ }
 }
@@ -414,7 +414,7 @@ const saveFilter = () => { try { sessionStorage.setItem(FKEY, JSON.stringify({ .
 const KIND_KEY = 'mtgvr-coll-kind';
 let collKind = 'phys';
 try { collKind = sessionStorage.getItem(KIND_KEY) || 'phys'; } catch { /* */ }
-const storeOf = (kind) => (kind === 'virt' ? (lib.virtual || (lib.virtual = {})) : lib.collection);
+const storeOf = (kind) => (kind === 'virt' ? (lib.virtual || (lib.virtual = {})) : kind === 'tok' ? (lib.tokens || (lib.tokens = {})) : lib.collection);
 let viewMode = 'grid';
 try { viewMode = localStorage.getItem('mtgvr-lib-view') || 'grid'; } catch { /* */ }
 let collPage = 0;
@@ -551,11 +551,17 @@ function collectionView() {
     class: 'lib-vbtn' + (viewMode === id ? ' on' : ''), title: t, 'aria-label': t,
     onClick: (ev) => { viewMode = id; try { localStorage.setItem('mtgvr-lib-view', id); } catch { /* */ } viewBtns.querySelectorAll('.lib-vbtn').forEach((x) => x.classList.toggle('on', x === ev.currentTarget)); paint(); },
   }, ic)));
-  const search = h('input', { class: 'field-input lib-search', type: 'search', placeholder: kind === 'virt' ? 'Buscar en tus cartas virtuales…' : 'Buscar en tu colección…', value: f.q, onInput: (ev) => { f.q = ev.target.value; collPage = 0; paint(); } });
+  const search = h('input', { class: 'field-input lib-search', type: 'search', placeholder: kind === 'tok' ? 'Buscar en tus fichas…' : kind === 'virt' ? 'Buscar en tus cartas virtuales…' : 'Buscar en tu colección…', value: f.q, onInput: (ev) => { f.q = ev.target.value; collPage = 0; paint(); } });
   const kindTabs = h('div', { class: 'lib-kinds' },
     h('button', { class: 'lib-kind' + (kind === 'phys' ? ' on' : ''), onClick: () => { setKind('phys'); } }, '📷 Cartas físicas', h('small', {}, countOf(lib.collection))),
-    h('button', { class: 'lib-kind' + (kind === 'virt' ? ' on' : ''), onClick: () => { setKind('virt'); } }, '✨ Cartas virtuales', h('small', {}, countOf(storeOf('virt')))));
-  const actions = kind === 'phys'
+    h('button', { class: 'lib-kind' + (kind === 'virt' ? ' on' : ''), onClick: () => { setKind('virt'); } }, '✨ Cartas virtuales', h('small', {}, countOf(storeOf('virt')))),
+    h('button', { class: 'lib-kind' + (kind === 'tok' ? ' on' : ''), onClick: () => { setKind('tok'); } }, '🪙 Fichas', h('small', {}, countOf(storeOf('tok')))));
+  const actions = kind === 'tok'
+    ? h('div', { class: 'lib-actions' },
+      h('button', { class: 'gem small', onClick: () => scanScreen({ collection: true }) }, icon('eye'), 'Escanear fichas'),
+      h('button', { class: 'gem small bronze', onClick: () => tokenPicker() }, icon('grimoire'), 'Añadir ficha buscando'),
+      h('span', { class: 'muted' }, 'Las fichas que escaneas se guardan aquí solas, con cuántas tienes de cada una.'))
+    : kind === 'phys'
     ? h('div', { class: 'lib-actions' },
       h('button', { class: 'gem small', onClick: () => scanScreen({ collection: true }) }, icon('eye'), 'Escanear cartas'),
       h('button', { class: 'gem small bronze', title: 'Escanear con el móvil en vertical: para añadir cartas rápido al abrir un sobre', onClick: () => scanScreen({ collection: true, portrait: true }) }, '📱 En vertical'),
@@ -568,14 +574,16 @@ function collectionView() {
       h('span', { class: 'muted' }, 'Para probar cartas en tus mazos antes de comprarlas.'));
   paint();
   const unique = new Set(all.map(([, e]) => e.id)).size;
-  const empty = !all.length ? h('p', { class: 'muted lib-empty' }, kind === 'virt'
+  const empty = !all.length ? h('p', { class: 'muted lib-empty' }, kind === 'tok'
+    ? 'Aún no tienes fichas. Escanéalas como cualquier carta (se reconocen solas) o añádelas con «Añadir ficha buscando».'
+    : kind === 'virt'
     ? 'Aún no tienes cartas virtuales. Ábrelas en sobres de la tienda o añade la que quieras probar con «Añadir carta virtual».'
     : 'Tu colección está vacía. Escanea tus cartas (o crea mazos: sus cartas se añaden aquí solas).') : null;
   return h('div', { class: 'lib-cv' + (wideLib() ? ' wide' : '') },
     h('div', { class: 'lib-cv-top' },
       kindTabs,
       h('div', { class: 'lib-head' },
-        h('span', {}, h('b', {}, countOf(store)), ` cartas · ${unique} distintas`, h('br'), valueLine(all.map(([, e]) => e), kind === 'virt' ? 'Valdrían' : 'Tu colección vale')),
+        h('span', {}, h('b', {}, countOf(store)), kind === 'tok' ? ` fichas · ${unique} distintas` : ` cartas · ${unique} distintas`, h('br'), valueLine(all.map(([, e]) => e), kind === 'virt' ? 'Valdrían' : kind === 'tok' ? 'Tus fichas valen' : 'Tu colección vale')),
         search)),
     actions,
     h('div', { class: 'lib-cv-body' },
@@ -590,6 +598,26 @@ function setKind(k) {
   collKind = k; collPage = 0; selKey = null;
   try { sessionStorage.setItem(KIND_KEY, k); } catch { /* */ }
   libraryHome('coll');
+}
+
+/** Añadir una ficha a mano: buscador de fichas y emblemas. */
+async function tokenPicker() {
+  await loadTokenDb();
+  const input = h('input', { class: 'field-input', type: 'search', placeholder: 'Nombre o tipo: Soldado, Tesoro, Goblin, Clue…', autofocus: true });
+  const grid = h('div', { class: 'pf-pickgrid' });
+  const ES = { soldado: 'soldier', tesoro: 'treasure', pista: 'clue', comida: 'food', sangre: 'blood', espiritu: 'spirit', zombi: 'zombie', trasgo: 'goblin', elfo: 'elf', angel: 'angel', dragon: 'dragon', bestia: 'beast', saprolino: 'saproling', insecto: 'insect', gato: 'cat', ave: 'bird', pajaro: 'bird', lobo: 'wolf', emblema: 'emblem', copia: 'copy', mapa: 'map', poder: 'powerstone', piedra: 'powerstone', nutria: 'otter', conejo: 'rabbit', raton: 'mouse', rana: 'frog', ardilla: 'squirrel', murcielago: 'bat', vampiro: 'vampire', humano: 'human', caballero: 'knight', guerrero: 'warrior', elemental: 'elemental', construccion: 'construct', constructo: 'construct', thopter: 'thopter', fantasma: 'spirit', demonio: 'demon', serpiente: 'snake', pez: 'fish', planta: 'plant' };
+  const paint = () => {
+    const q = input.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const list = searchTokens(ES[q] || ES[q.replace(/e?s$/, '')] || q, 60);
+    clear(grid).append(...list.map((c) => h('button', { class: 'pf-pickcard', title: c.printedName || c.name, onClick: () => {
+      addTo(storeOf('tok'), c); save(); toast(`Ficha añadida: ${c.printedName || c.name}.`); close(); setKind('tok');
+    } }, h('img', { src: (c.image || '').replace('/normal/', '/small/'), alt: c.name, loading: 'lazy' }), h('small', {}, c.printedName || c.name))));
+    if (!list.length) grid.append(h('p', { class: 'muted' }, q.length < 2 ? 'Escribe el nombre o el tipo de la ficha.' : 'No encuentro esa ficha.'));
+  };
+  input.addEventListener('input', paint);
+  const close = sheet(h('div', { class: 'pf-picker' }, h('h3', {}, '🪙 Añadir ficha'), input, grid));
+  paint();
+  setTimeout(() => input.focus(), 50);
 }
 
 /** «Ya la tengo en físico»: pasa una copia de las virtuales a la colección. */
@@ -796,7 +824,8 @@ function scanScreen({ deckId = null, collection = false, portrait = null, rescan
     const keys = [];
     for (let i = history.length - 1; i >= 0 && keys.length < 6; i--) if (!keys.includes(history[i].k)) keys.push(history[i].k);
     clear(recent).append(...keys.map((k, i) => {
-      const e = S()[k];
+      const hx = [...history].reverse().find((x) => x.k === k);
+      const e = (hx && hx.tok ? storeOf('tok') : S())[k];
       if (!e) return null;
       const lastH = rs ? [...history].reverse().find((x) => x.k === k) : null;
       return h('div', { class: 'scan-item' + (i === 0 ? ' last' : '') },
@@ -814,6 +843,17 @@ function scanScreen({ deckId = null, collection = false, portrait = null, rescan
     frame.classList.add('flash');
   };
   const addCard = (card, manual = false) => {
+    // fichas (tokens) y emblemas: van a «Fichas», con su cuenta; nunca al mazo
+    if (card.token) {
+      if (deck) { if (!manual) status.textContent = `${displayName(card)} es una ficha: no va en el mazo. Se guarda en tus fichas desde «Mi colección».`; return; }
+      const k = addTo(storeOf('tok'), card, 1);
+      save();
+      history.push({ k, tok: true });
+      flash();
+      paintRecent();
+      if (!manual) status.textContent = `Ficha: ${displayName(card)} (tienes ${storeOf('tok')[k].n}). Pon la siguiente.`;
+      return;
+    }
     // reescaneo: si quedaba una copia de antes sin marcar, se marca y no se añade nada
     if (rs) {
       const e0 = entryOf(card);
@@ -849,6 +889,7 @@ function scanScreen({ deckId = null, collection = false, portrait = null, rescan
   const undo = () => {
     const last = history.pop();
     if (last && last.old) { unclaim(rs, last.k); saveRescan(rs); paintCount(); paintRecent(); toast('Deshecho.'); return; }
+    if (last && last.tok) { const t = storeOf('tok'); if (t[last.k]) { t[last.k].n -= 1; if (t[last.k].n <= 0) delete t[last.k]; } quietly(save); paintRecent(); toast('Deshecho.'); return; }
     if (!last || !S()[last.k]) return;
     if (last.new && rs) { rs.added = Math.max(0, rs.added - 1); saveRescan(rs); }
     S()[last.k].n -= 1;

@@ -43,6 +43,7 @@ export function loadCardDb(onProgress) {
       text = new TextDecoder().decode(await new Blob(chunks).arrayBuffer());
     } else text = await res.text();
     db = buildIndex(JSON.parse(text));
+    loadTokenDb();
     onProgress && onProgress(1);
     return db;
   })();
@@ -51,6 +52,41 @@ export function loadCardDb(onProgress) {
 }
 
 export const cardDbReady = () => !!db;
+
+// Fichas (tokens) y emblemas: aparte, para que no salgan al crear mazos ni al buscar cartas.
+let tokens = null; // oracle id -> registro
+let tokensLoading = null;
+export function loadTokenDb() {
+  if (tokens) return Promise.resolve(tokens);
+  tokensLoading ||= (async () => {
+    try {
+      const res = await fetch(new URL('./tokendb.json', document.baseURI).href);
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      tokens = new Map(data.cards.map((r) => [r.o, r]));
+    } catch { tokensLoading = null; tokens = null; }
+    return tokens;
+  })();
+  return tokensLoading;
+}
+/** ¿Es una ficha o un emblema? */
+export const isTokenOracle = (oracle) => !!(tokens && tokens.has(oracle));
+/** Fichas por nombre o tipo (español o inglés), para añadirlas a mano. */
+export function searchTokens(q, limit = 40) {
+  if (!tokens) return [];
+  const k = norm(q);
+  if (k.length < 2) return [];
+  // primero las que se llaman así, luego las que empiezan así, luego por tipo o texto
+  const scored = [];
+  for (const r of tokens.values()) {
+    const nm = norm(r.n + ' ' + (r.en || ''));
+    if (!(nm + ' ' + norm(r.t)).includes(k)) continue;
+    const s = norm(r.n) === k || norm(r.en || '') === k ? 0 : nm.startsWith(k) ? 1 : nm.includes(k) ? 2 : 3;
+    scored.push([s, r]);
+  }
+  scored.sort((a, b) => a[0] - b[0] || (a[1].f ? 1 : 0) - (b[1].f ? 1 : 0) || a[1].n.localeCompare(b[1].n));
+  return scored.slice(0, limit).map(([, r]) => recordToCard(r));
+}
 export const cardDbCount = () => (db ? db.records.length : 0);
 
 function buildIndex(data) {
@@ -124,6 +160,7 @@ export function recordToCard(r) {
   c.rarity = r.r;
   c.layout = r.y || 'normal';
   c.fullName = r.n;
+  if (r.tk) c.token = true;
   if (r.f) {
     // cada cara como carta jugable (para elegir cuál lanzar)
     c.faces = r.f.map((f, i) => {
@@ -151,7 +188,8 @@ export function cardByOracle(oracle) {
     db.records.forEach((r, i) => db.byOracle.set(r.o, i));
   }
   const i = db.byOracle.get(oracle);
-  return i == null ? null : recordToCard(db.records[i]);
+  if (i == null) return tokens && tokens.has(oracle) ? recordToCard(tokens.get(oracle)) : null;
+  return recordToCard(db.records[i]);
 }
 
 /** Carta por nombre exacto (inglés o español, sin importar tildes/mayúsculas). */

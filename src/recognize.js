@@ -939,7 +939,9 @@ const GROW_ABOVE = 150;
 // [escala, desplazamiento vertical (en altos de carta)]: algo mayor y un poco movido
 // [escala, desplazamiento vertical (en altos de carta), giro (rad)]
 const GROW = [[1, 0.045, 0], [1.15, 0.03, 0], [1, -0.045, 0], [1.07, 0.02, 0], [1.25, 0.04, 0], [1, 0, 0.05],
-  [1.07, -0.02, 0], [1.15, 0, 0], [1, 0, -0.05], [1.25, 0.01, 0], [0.94, 0, 0], [1.15, 0, 0.05]];
+  [1.07, -0.02, 0], [1.15, 0, 0], [1, 0, -0.05], [1.25, 0.01, 0], [0.94, 0, 0], [1.15, 0, 0.05],
+  // sin borde (planeswalkers, cartas «borderless»): el localizador se pasa de grande o de giro
+  [0.94, 0, -0.09], [0.9, 0.01, 0], [0.94, 0, 0.09], [0.86, 0, 0], [0.94, -0.02, -0.05], [0.94, 0.02, 0.05]];
 // cada fotograma prueba sólo unos pocos encuadres de la lista (van rotando): así no se
 // frena la cámara y en pocas lecturas se han probado todos
 let growTurn = 0;

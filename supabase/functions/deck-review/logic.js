@@ -132,7 +132,11 @@ export function rateDecision({ byIp = 0, byUser = 0, total = 0 }) {
 export function providersFrom(env) {
   const list = [];
   if (env('GROQ_API_KEY')) list.push({ name: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', key: env('GROQ_API_KEY'), model: env('GROQ_MODEL') || 'openai/gpt-oss-120b' });
-  if (env('GEMINI_API_KEY')) list.push({ name: 'Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: env('GEMINI_API_KEY'), model: env('GEMINI_MODEL') || 'gemini-flash-latest', extra: { reasoning_effort: 'low' } });
+  if (env('GEMINI_API_KEY')) {
+    // varios modelos: si uno está saturado (503) se prueba el siguiente
+    const models = env('GEMINI_MODEL') ? [env('GEMINI_MODEL')] : ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest'];
+    for (const model of models) list.push({ name: 'Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: env('GEMINI_API_KEY'), model, extra: { reasoning_effort: 'low' } });
+  }
   if (env('OPENROUTER_API_KEY')) list.push({ name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', key: env('OPENROUTER_API_KEY'), model: env('OPENROUTER_MODEL') || 'openrouter/free' });
   return list;
 }

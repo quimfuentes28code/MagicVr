@@ -79,7 +79,8 @@ def bulk(kind, fn):
     return path
 
 
-SKIP = {'token', 'double_faced_token', 'art_series', 'emblem', 'vanguard', 'scheme', 'planar'}
+# las fichas (tokens) y emblemas también se reconocen: se cuentan aparte en la colección
+SKIP = {'art_series', 'vanguard', 'scheme', 'planar'}
 
 
 def main():
@@ -96,7 +97,7 @@ def main():
             continue
         c = json.loads(line)
         if (c.get('lang') != 'en' or c.get('digital') or 'paper' not in c.get('games', [])
-                or c.get('layout') in SKIP or c.get('set_type') in ('token', 'memorabilia', 'minigame')
+                or c.get('layout') in SKIP or c.get('set_type') in ('memorabilia', 'minigame')
                 or c.get('oversized') or c.get('image_status') in ('missing', 'placeholder')):
             continue
         faces = [c] if c.get('image_uris') else (c.get('card_faces') or [])

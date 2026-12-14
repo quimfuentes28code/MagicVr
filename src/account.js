@@ -159,7 +159,7 @@ export function mergeLibraries(local, remote) {
   for (const d of newer.decks) byId.set(d.id, d);
   const deleted = new Set([...(newer.deleted || [])]);
   const decks = [...byId.values()].filter((d) => !deleted.has(d.id)).sort((a, b) => (b.created || 0) - (a.created || 0));
-  return { decks, collection: { ...older.collection, ...newer.collection }, virtual: { ...(older.virtual || {}), ...(newer.virtual || {}) }, updated: Math.max(local.updated || 0, remote.updated || 0), deleted: [...deleted], progress };
+  return { decks, collection: { ...older.collection, ...newer.collection }, virtual: { ...(older.virtual || {}), ...(newer.virtual || {}) }, tokens: { ...(older.tokens || {}), ...(newer.tokens || {}) }, updated: Math.max(local.updated || 0, remote.updated || 0), deleted: [...deleted], progress };
 }
 
 // ------------------------------------------------------------ rankeds

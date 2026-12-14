@@ -6,3 +6,4 @@ public/carddb.json
 __pycache__
 .cardhash-cache
 public/combos.json
+public/tokendb.json

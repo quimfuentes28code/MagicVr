@@ -229,3 +229,47 @@ export function sanitizeBuild(r, pool, spells) {
     .filter((s) => s.cards.length >= 2 && s.why);
   return { name: clip(r.nombre, 60), plan: clip(r.plan, 400), cards, combos, tips: strs(r.consejos, 5) };
 }
+
+// ------------------------------------------------------------------ preguntas libres
+export const ASK = { maxQuestion: 400, maxPool: 380, maxDecks: 12, maxAnswer: 2500 };
+
+/** Valida una pregunta libre sobre la colección. */
+export function cleanAskRequest(body) {
+  if (!body || typeof body !== 'object') return { ok: false, error: 'Petición vacía.' };
+  const question = clip(body.question, ASK.maxQuestion);
+  if (question.length < 3) return { ok: false, error: 'Escribe la pregunta.' };
+  const pool = (Array.isArray(body.pool) ? body.pool : []).filter((x) => typeof x === 'string' && x.trim()).slice(0, ASK.maxPool).map((x) => clip(x, LIMITS.maxLine + 120));
+  const decks = (Array.isArray(body.decks) ? body.decks : []).filter((x) => typeof x === 'string').slice(0, ASK.maxDecks).map((x) => clip(x, 200));
+  const history = (Array.isArray(body.history) ? body.history : []).filter((x) => typeof x === 'string').slice(-6).map((x) => clip(x, 300));
+  return { ok: true, req: { question, pool, decks, history, total: Math.max(0, Number(body.total) || 0) } };
+}
+
+export function buildAskMessages(req) {
+  const system = [
+    'Eres un experto en Magic: The Gathering de nivel competitivo y asesoras a un jugador sobre SU colección. Respondes en español de España, claro, concreto y bien razonado.',
+    '- Básate en las cartas de la lista «SU COLECCIÓN» (son las que tiene). Si recomiendas algo, explica por qué: sinergias, combos, plan de juego, puntos fuertes y débiles.',
+    '- Si la respuesta necesita cartas que no tiene, dilo claramente y sepáralas de las suyas.',
+    '- No inventes textos de cartas: usa los de la lista. Si no sabes algo, dilo.',
+    '- Sé directo: como mucho unos 8-12 párrafos cortos o puntos.',
+    '- Responde SOLO con un objeto JSON: {"respuesta":"texto (puedes usar saltos de línea y viñetas con •)","cartas":["nombres exactos de la lista que menciones, como mucho 8"]}',
+  ].join('\n');
+  const user = [
+    req.history.length ? 'CONVERSACIÓN RECIENTE:' : null, ...req.history.map((x) => '- ' + x),
+    `PREGUNTA: ${req.question}`,
+    '',
+    req.decks.length ? 'SUS MAZOS GUARDADOS:' : null, ...req.decks.map((x) => '- ' + x),
+    `SU COLECCIÓN (${req.total || req.pool.length} cartas; aquí las más relevantes: nombre [copias] | coste | tipo | texto):`,
+    ...req.pool,
+  ].filter((x) => x != null).join('\n');
+  return [{ role: 'system', content: system }, { role: 'user', content: user }];
+}
+
+/** Respuesta limpia: texto recortado y sólo nombres de cartas de la lista. */
+export function sanitizeAnswer(r, pool) {
+  if (!r || typeof r !== 'object') return null;
+  const text = String(r.respuesta || r.answer || '').trim();
+  if (!text) return null;
+  const names = new Map(pool.map((l) => { const n = String(l).split(/\s*(?:\(«|\[|\|)/)[0].trim(); return [normName(n), n]; }));
+  const cards = (Array.isArray(r.cartas) ? r.cartas : []).map((n) => names.get(normName(n))).filter(Boolean).slice(0, 8);
+  return { text: text.length > ASK.maxAnswer ? text.slice(0, ASK.maxAnswer - 1) + '…' : text, cards: [...new Set(cards)] };
+}

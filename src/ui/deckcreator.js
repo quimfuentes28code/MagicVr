@@ -17,7 +17,7 @@ import { chatTurn, newChat, chatDeckName, SUGGESTIONS } from '../deckchat.js';
 import { loadCombos } from '../combos.js';
 import { freePool } from '../decklist.js';
 import { pref, setPref } from '../settings.js';
-import { reviewDeck, reviewEnabled, aiBuildDeck } from '../deckreview.js';
+import { reviewDeck, reviewEnabled, aiBuildDeck, aiAsk } from '../deckreview.js';
 
 const COLOR_ES = { W: 'blanco', U: 'azul', B: 'negro', R: 'rojo', G: 'verde' };
 const COLOR_NAME = { W: 'Blanco', U: 'Azul', B: 'Negro', R: 'Rojo', G: 'Verde' };
@@ -192,13 +192,32 @@ export function openChat() {
     // preguntas generales (colección, precios, cartas, reglas); si no, mazos
     try { res = await answerGeneral(text, generalCtx()); } catch (e) { console.error(e); res = null; }
     try { res = res || chatTurn(text, chat.mem, myPool()); } catch (e) { console.error(e); res = { lines: ['Algo ha fallado al montar el mazo. Prueba a pedírmelo de otra forma.'] }; }
-    Object.assign(wait, res, { wait: false });
+    Object.assign(wait, res, { wait: false, q: text });
+    // lo que el asistente no entiende se lo pregunta a la IA (con tu colección)
+    if (res.askAi && reviewEnabled() && navigator.onLine !== false) return askAi(text, wait);
     if (res.steps && res.deck) { paint(); setTimeout(() => stepMode(res.deck, optsOf(res.deck), () => openChat(), chat.mem.seed), 700); return; }
     if (res.save && res.deck) {
       const deck = saveAuto(res.deck, chatDeckName(res.deck), false, true);
       wait.lines = [`💾 Guardado «${deck.name || chatDeckName(res.deck)}» en tu biblioteca.`];
       wait.savedId = deck.id;
       wait.deck = null;
+    }
+    paint();
+  };
+  // pregunta libre a la IA sobre tu colección
+  const askAi = async (question, msg) => {
+    const local = msg.lines;
+    Object.assign(msg, { wait: true, askAi: false, chips: null, lines: ['🧠 Se lo pregunto a la IA con tu colección… (puede tardar unos segundos)'] });
+    paint();
+    try {
+      const lib = L.reload();
+      const decks = (lib.decks || []).slice(0, 12).map((d) => `${d.name} (${d.format === 'commander' ? 'Commander' : 'Duelo'}, ${Object.values(d.cards || {}).reduce((a, c) => a + (c.n || 0), 0)} cartas)`);
+      const history = chat.log.filter((m) => m !== msg && !m.wait).slice(-6).map((m) => `${m.who === 'me' ? 'Jugador' : 'Asistente'}: ${(m.lines || []).join(' ').slice(0, 300)}`);
+      const a = await aiAsk(question, myPool(), { decks, history });
+      Object.assign(msg, { wait: false, lines: ['🧠 ' + a.text.split('\n')[0], ...a.text.split('\n').slice(1).map((l) => l.trim()).filter(Boolean)],
+        cards: a.cards.map((x) => ({ card: x.card, n: x.owned, note: x.card.typeLine })) });
+    } catch (e) {
+      Object.assign(msg, { wait: false, askAi: true, lines: ['⚠ ' + (e.message || 'La IA no ha podido responder.'), ...local.slice(0, 1)] });
     }
     paint();
   };
@@ -235,6 +254,7 @@ export function openChat() {
       h('button', { class: 'act small primary', onClick: () => stepMode(m.deck, optsOf(m.deck), () => openChat(), chat.mem.seed) }, '🃏 Carta a carta'),
       i === chat.log.length - 1 || m.deck === chat.mem.deck ? h('button', { class: 'act small', onClick: () => send('Guárdalo') }, '💾 Guardar') : null,
       reviewEnabled() && !m.deck.ai && m.deck === chat.mem.deck ? h('button', { class: 'act small primary dc-aibtn', onClick: () => aiBuild(m.deck) }, '🧠 Que la IA lo monte') : null) : null,
+    m.askAi && m.q && reviewEnabled() ? h('div', { class: 'dc-msgdeck' }, h('button', { class: 'act small primary dc-aibtn', onClick: () => askAi(m.q, m) }, '🧠 Preguntar a la IA')) : null,
     m.savedId ? h('div', { class: 'dc-msgdeck' }, h('button', { class: 'act small primary', onClick: () => L.deckScreen(m.savedId) }, '📖 Abrir el mazo'), h('button', { class: 'act small', onClick: () => openBuilder(m.savedId) }, '🛠 Ajustarlo a mano')) : null,
     m.cards && m.cards.length ? h('div', { class: 'dc-list dc-msgcards' }, m.cards.map((x) => cardRow(x.card, x.n, x.note))) : null);
   const paint = () => {

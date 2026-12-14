@@ -388,7 +388,6 @@ function chooseIdentity(pool, format, style, P, wanted) {
 
 /** Comandante: entre tus criaturas legendarias, la que mejor mazo permite con tu colección. */
 export function chooseCommander(pool, style = 'midrange', colors = null) {
-  const P = plan('commander', style);
   let legends = pool.filter((x) => playable(x.card, 'commander') && x.card.isLegendary && (x.card.isCreature || /can be your commander/i.test(x.card.oracle || '')) && x.card.commanderLegal !== false);
   if (colors && colors.length) {
     // colores pedidos: primero comandantes con esa identidad exacta; si no hay, que quepan en ella
@@ -396,24 +395,41 @@ export function chooseCommander(pool, style = 'midrange', colors = null) {
     const exact = legends.filter((x) => { const i = idOf(x.card); return i.length === colors.length && i.every((c) => colors.includes(c)); });
     legends = exact.length ? exact : legends.filter((x) => { const i = idOf(x.card); return i.length && i.every((c) => colors.includes(c)); });
   }
-  let best = null;
+  const ranked = scoreCommanders(pool, legends, style);
+  return ranked.length ? ranked[0].L : null;
+}
+
+/** Puntúa cada comandante posible: cómo de bueno sería el mazo con tus cartas, y por qué. */
+function scoreCommanders(pool, legends, style = 'midrange') {
+  const P = plan('commander', style);
+  const out = [];
   for (const L of legends) {
     const ident = L.card.colorIdentity && L.card.colorIdentity.length ? L.card.colorIdentity : (L.card.colors || []);
     const cands = pool.filter((x) => x !== L && !x.card.isLand && playable(x.card, 'commander') && fitsIdentity(x.card, ident, 'commander') && !offColorMana(x.card, ident));
     const { themes, tribe } = themesOf(cands);
     const cls = L.card._cls || (L.card._cls = classify(L.card));
-    const vals = cands.map((x) => {
+    let syn = 0;
+    const scored = cands.map((x) => {
       const c = x.card._cls || (x.card._cls = classify(x.card));
       let v = baseScore(x.card, style, 'commander');
-      for (const t of c.tags) if (cls.tags.has(t)) v += 1.5;
-      if (tribe && (c.tribes.includes(tribe))) v += cls.refs.includes(tribe) ? 2 : 0.5;
-      return v;
-    }).sort((a, b) => b - a).slice(0, P.size - P.lands - 1);
+      let hit = false;
+      for (const t of c.tags) if (cls.tags.has(t)) { v += 1.5; hit = true; }
+      if (tribe && (c.tribes.includes(tribe))) { v += cls.refs.includes(tribe) ? 2 : 0.5; if (cls.refs.includes(tribe)) hit = true; }
+      if (hit) syn++;
+      return { x, v };
+    }).sort((a, b) => b.v - a.v);
     const need = P.size - P.lands - 1;
+    const vals = scored.slice(0, need).map((e) => e.v);
     const v = vals.reduce((a, b) => a + b, 0) - Math.max(0, need - vals.length) * 3 + baseScore(L.card, style, 'commander') * 2 + Object.keys(themes).length;
-    if (!best || v > best.v) best = { L, v };
+    out.push({ L, v, ident, fit: cands.length, need, syn, themes: Object.keys(themes).filter((t) => cls.tags.has(t)), tribe: tribe && cls.refs.includes(tribe) ? tribe : null, best: scored.slice(0, 3).map((e) => e.x.card) });
   }
-  return best ? best.L : null;
+  return out.sort((a, b) => b.v - a.v);
+}
+
+/** Tus comandantes posibles, de mejor a peor mazo (con los motivos). */
+export function rankCommanders(pool, style = 'midrange') {
+  const legends = pool.filter((x) => playable(x.card, 'commander') && x.card.isLegendary && (x.card.isCreature || /can be your commander/i.test(x.card.oracle || '')) && x.card.commanderLegal !== false);
+  return scoreCommanders(pool, legends, style);
 }
 
 /** Tierras: las no básicas de tu colección que dan tus colores, y básicas según los símbolos de maná. */

@@ -14,7 +14,7 @@
 // Tabla de límites: supabase/deckreview.sql.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { cleanRequest, buildMessages, parseReply, sanitizeReview, rateDecision, providersFrom, cleanBuildRequest, buildBuildMessages, sanitizeBuild } from './logic.js';
+import { cleanRequest, buildMessages, parseReply, sanitizeReview, rateDecision, providersFrom, cleanBuildRequest, buildBuildMessages, sanitizeBuild, cleanAskRequest, buildAskMessages, sanitizeAnswer } from './logic.js';
 
 const env = (k: string) => Deno.env.get(k) || '';
 const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
@@ -85,7 +85,8 @@ Deno.serve(async (req) => {
   let body: any;
   try { body = await req.json(); } catch { return fail('Petición no válida.'); }
   const building = body && body.mode === 'build';
-  const c = building ? cleanBuildRequest(body) : cleanRequest(body);
+  const asking = body && body.mode === 'ask';
+  const c = building ? cleanBuildRequest(body) : asking ? cleanAskRequest(body) : cleanRequest(body);
   if (!c.ok) return fail(c.error!);
   const ip = clientIp(req.headers);
   const user = await userId(req);
@@ -93,6 +94,14 @@ Deno.serve(async (req) => {
     const gate = await allowed(ip, user);
     if (!gate.ok) return fail(gate.reason!, 429);
     await db.from('deck_reviews').insert({ ip, user_id: user });
+    if (asking) {
+      // pregunta libre sobre la colección
+      const r = c.req as any;
+      const { parsed, provider } = await ask(buildAskMessages(r), 1500);
+      const answer = sanitizeAnswer(parsed, r.pool);
+      if (!answer) return fail('La IA no ha dado una respuesta válida. Prueba otra vez.', 502);
+      return json({ ok: true, answer, provider });
+    }
     if (building) {
       // crear el mazo: la IA elige las cartas que no son tierra
       const r = c.req as any;

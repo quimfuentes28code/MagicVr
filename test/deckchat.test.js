@@ -142,3 +142,17 @@ test('conversación: al cambiar las tierras se recalcula el resto', () => {
   assert.equal(b.deck.total, 60);
   assert.equal(b.deck.stats.creatures, 20);
 });
+
+test('«qué commander me recomiendas y por qué»: recomienda uno y explica los motivos', () => {
+  const mem = newChat();
+  const r = chatTurn('QUE COMMANDER DE LOS QUE TENGO ME RECOMIENDAS Y PORQUE', mem, pool);
+  assert.ok(!r.askAi, 'lo entiende sin IA');
+  assert.match(r.lines[0], /te recomiendo/);
+  assert.match(r.lines.join(' '), /cartas tuyas caben en sus colores/);
+  assert.ok(r.chips && r.chips[0].startsWith('Commander con'));
+});
+
+test('lo que no entiende se marca para preguntárselo a la IA', () => {
+  const r = chatTurn('¿Qué opinas de la meta actual frente a mis cartas?', newChat(), pool);
+  assert.equal(r.askAi, true);
+});

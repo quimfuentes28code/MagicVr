@@ -8,7 +8,7 @@ import { SUPABASE_URL, SUPABASE_KEY, DECK_REVIEW_ENABLED } from './config.js';
 import { accessToken } from './account.js';
 import { baseScore, playable, combosAmong, deckStats } from './deckbuilder.js';
 import { synergyTracker } from './synergy.js';
-import { sanitizeReview, sanitizeBuild, LIMITS, BUILD } from '../supabase/functions/deck-review/logic.js';
+import { sanitizeReview, sanitizeBuild, sanitizeAnswer, LIMITS, BUILD, ASK } from '../supabase/functions/deck-review/logic.js';
 
 const ENDPOINT = `${SUPABASE_URL}/functions/v1/deck-review`;
 export const reviewEnabled = () => !!(DECK_REVIEW_ENABLED && SUPABASE_URL && SUPABASE_KEY);
@@ -143,4 +143,25 @@ export async function reviewDeck(input, pool) {
     if (e.name === 'AbortError') throw new Error('La IA está tardando demasiado. Prueba otra vez en un rato.');
     throw e;
   } finally { clearTimeout(timer); }
+}
+
+/**
+ * Pregunta libre a la IA sobre tu colección (lo que el asistente normal no entiende).
+ * Se le pasan las cartas más relevantes: legendarias primero (comandantes), luego las mejores.
+ */
+export async function aiAsk(question, pool, { decks = [], history = [] } = {}) {
+  const ranked = pool.filter((x) => !x.card.isBasicLand && !/\bBasic\b/.test(x.card.typeLine || ''))
+    .map((x) => ({ x, s: (x.card.isLegendary && x.card.isCreature ? 100 : 0) + baseScore(x.card, 'midrange', 'commander') }))
+    .sort((a, b) => b.s - a.s).slice(0, ASK.maxPool).map(({ x }) => x);
+  const lines = ranked.map((x) => {
+    const c = x.card;
+    const text = (c.oracle || '').replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim().slice(0, 150);
+    return `${c.name}${c.printedName && c.printedName !== c.name ? ` («${c.printedName}»)` : ''} [${x.owned}] | ${c.manaCost || '—'} | ${c.typeLine || ''} | ${text}`;
+  });
+  const total = pool.reduce((a, x) => a + (x.owned || 1), 0);
+  const j = await callAi({ mode: 'ask', question: String(question).slice(0, ASK.maxQuestion), pool: lines, decks, history, total });
+  const a = sanitizeAnswer({ respuesta: j.answer && j.answer.text, cartas: j.answer && j.answer.cards }, lines);
+  if (!a) throw new Error('La IA no ha dado una respuesta válida. Prueba otra vez.');
+  const byName = new Map(ranked.map((x) => [x.card.name, x]));
+  return { text: a.text, cards: a.cards.map((n) => byName.get(n)).filter(Boolean), provider: j.provider };
 }

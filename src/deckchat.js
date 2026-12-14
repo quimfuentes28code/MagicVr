@@ -4,7 +4,7 @@
 // creador de mazos (deckbuilder.js). No es un modelo de lenguaje: son reglas,
 // así que funciona al instante, sin internet y en cualquier móvil.
 
-import { buildDeck, collectionReport, canBeCommander, baseScore, classify, playable, TRIBE_ES, THEME_ES, COLORS } from './deckbuilder.js';
+import { buildDeck, collectionReport, rankCommanders, canBeCommander, baseScore, classify, playable, TRIBE_ES, THEME_ES, COLORS } from './deckbuilder.js';
 
 export const COLOR_ES = { W: 'blanco', U: 'azul', B: 'negro', R: 'rojo', G: 'verde' };
 const STYLE_ES = { aggro: 'agresivo', midrange: 'equilibrado', control: 'de control' };
@@ -289,8 +289,31 @@ function answerQuestion(r, pool, mem) {
   const owned = (list) => list.reduce((a, x) => a + x.owned, 0);
   const byColor = (x) => !o.colors || !o.colors.length || (x.card.colors || []).some((c) => o.colors.includes(c));
   const typeK = TYPE_Q.find(([k]) => new RegExp(`\\b${k.replace(/s$/, '')}s?\\b`).test(s));
+  // ¿qué comandante me recomiendas (y por qué)?
+  const cmdWord = /\b(comandantes?|commanders?|generales?|edh)\b/.test(s);
+  if (cmdWord && /\b(recomiend\w*|aconsej\w*|mejor\w*|deberia|debo|elijo|elegir|escoj\w*|usar|uso|porque|por que|cual\w*)\b/.test(s)) {
+    const all = rankCommanders(pool, 'midrange').filter((x) => !o.colors || x.ident.every((c) => o.colors.includes(c)));
+    if (!all.length) return { lines: ['No tienes ninguna criatura legendaria registrada que pueda ser comandante' + (o.colors ? ` en ${colorsText(o.colors)}` : '') + '. Escanéalas en «Mi colección».'] };
+    const top = all.slice(0, 3);
+    const why = (x) => {
+      const r = [];
+      r.push(`${x.fit} cartas tuyas caben en sus colores (${colorsText(x.ident)})${x.fit < x.need ? `, aunque faltarían ${x.need - x.fit} para llenar el mazo` : ''}`);
+      if (x.tribe) r.push(`potencia a tus ${TRIBE_ES[x.tribe] || x.tribe}`);
+      if (x.themes.length) r.push(`tu colección tiene muchas cartas de ${x.themes.slice(0, 2).map((t) => THEME_ES[t] || t).join(' y ')}, justo lo que él aprovecha`);
+      if (x.syn >= 3) r.push(`${x.syn} cartas tuyas combinan directamente con su habilidad`);
+      if (x.best.length) r.push(`las mejores piezas que tendría: ${x.best.map(nameOf).join(', ')}`);
+      return r.join('; ') + '.';
+    };
+    return {
+      lines: [`De tus ${all.length} posibles comandantes, te recomiendo ${nameOf(top[0].L.card)}. He comparado el mazo que saldría con cada uno usando tus cartas:`,
+        ...top.map((x, i) => `${i + 1}. ${nameOf(x.L.card)}: ${why(x)}`),
+        'Dime «Commander con … de comandante» y te lo monto.'],
+      cards: top.map((x) => ({ card: x.L.card, n: 1, note: `${x.fit} cartas tuyas encajan` })),
+      chips: top.map((x) => `Commander con ${nameOf(x.L.card).split(',')[0]} de comandante`),
+    };
+  }
   // comandantes
-  if (/\bcomandantes?\b/.test(s) && /\b(que|cual\w*|quien|tengo|puedo|posibles|lista|dime|cuant\w*)\b/.test(s)) {
+  if (cmdWord && /\b(que|cual\w*|quien|tengo|puedo|posibles|lista|dime|cuant\w*)\b/.test(s)) {
     const rep = collectionReport(pool, 'commander');
     const list = rep.commanders.filter((x) => !o.colors || x.ident.every((c) => o.colors.includes(c)));
     if (!list.length) return { lines: ['No tienes ninguna criatura legendaria registrada que pueda ser comandante' + (o.colors ? ` en ${colorsText(o.colors)}` : '') + '. Escanéalas en «Mi colección».'] };
@@ -340,7 +363,7 @@ function answerQuestion(r, pool, mem) {
     };
   }
   const rep = collectionReport(pool, fmt);
-  return { lines: [`Tienes ${rep.total} cartas utilizables (${rep.distinct} distintas). No he entendido bien la pregunta. Puedo responder sobre tu colección («¿Cuál es mi carta más cara?», «¿Cuántas cartas rojas tengo?»), sobre cartas («¿Qué hace Relámpago?») y reglas («¿Qué es arrollar?»). Escribe «ayuda» para ver más ejemplos.`] };
+  return { askAi: true, lines: [`Tienes ${rep.total} cartas utilizables (${rep.distinct} distintas). No he entendido bien la pregunta. Puedo responder sobre tu colección («¿Cuál es mi carta más cara?», «¿Cuántas cartas rojas tengo?»), sobre cartas («¿Qué hace Relámpago?») y reglas («¿Qué es arrollar?»). Escribe «ayuda» para ver más ejemplos.`] };
 }
 
 /** Un nuevo estado de conversación. */
@@ -365,7 +388,7 @@ export function chatTurn(text, mem, pool) {
       return { lines: [`Guardando «${chatDeckName(mem.deck)}» en tu biblioteca…`], save: true, deck: mem.deck };
     case 'question': return answerQuestion(r, pool, mem);
     case 'unknown':
-      return { lines: ['No te he entendido del todo. ' + HELP[0], HELP[1], HELP[4]], chips: SUGGESTIONS.slice(0, 3) };
+      return { askAi: true, lines: ['No te he entendido del todo. ' + HELP[0], HELP[1], HELP[4]], chips: SUGGESTIONS.slice(0, 3) };
     default: break;
   }
   if (r.intent === 'again') {

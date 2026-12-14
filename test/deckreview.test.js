@@ -83,3 +83,15 @@ test('crear mazo: sólo cartas de la lista, sin pasarse de copias ni del total',
   assert.equal(b.combos.length, 1);
   assert.equal(sanitizeBuild({ cartas: [{ nombre: 'Nada' }] }, pool, 5), null);
 });
+
+test('pregunta libre: se valida y la respuesta sólo cita cartas de la colección', async () => {
+  const { cleanAskRequest, buildAskMessages, sanitizeAnswer } = await import('../supabase/functions/deck-review/logic.js');
+  assert.equal(cleanAskRequest({ question: '' }).ok, false);
+  const c = cleanAskRequest({ question: '¿Qué commander me recomiendas?', pool: ['Sol Ring [1] | {1} | Artifact | Add {C}{C}.'], decks: ['Elfos (Commander, 100 cartas)'] });
+  assert.ok(c.ok);
+  const msgs = buildAskMessages(c.req);
+  assert.match(msgs[1].content, /SU COLECCIÓN/);
+  const a = sanitizeAnswer({ respuesta: 'Usa Sol Ring.', cartas: ['sol ring', 'Black Lotus'] }, c.req.pool);
+  assert.deepEqual(a.cards, ['Sol Ring']);
+  assert.equal(sanitizeAnswer({ respuesta: '' }, []), null);
+});

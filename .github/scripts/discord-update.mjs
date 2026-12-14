@@ -2,6 +2,9 @@
 // Lo lanza .github/workflows/discord-updates.yml. Datos por variables de entorno:
 //   DISCORD_WEBHOOK_URL  webhook del canal (secreto del repo)
 //   PR_TITLE, PR_BODY, PR_URL, PR_NUMBER
+// A mano (workflow_dispatch) publica actualizaciones ya fusionadas, de la más antigua a la más nueva:
+//   BACKFILL  «todas» o un número N (las últimas N)
+//   DESDE, HASTA  (opcionales) sólo los PR con número en ese tramo, p. ej. 1–91
 
 const { DISCORD_WEBHOOK_URL, PR_TITLE = '', PR_BODY = '', PR_URL = '', PR_NUMBER = '' } = process.env;
 
@@ -27,7 +30,7 @@ export function isInternal({ title = '', body = '' } = {}) {
   return INTERNAL_TITLE.test(title) || /<!--\s*discord:\s*no\s*-->/i.test(body || '');
 }
 
-export function buildMessage({ title, body, url, number }) {
+export function buildMessage({ title, body, url, number, mergedAt }) {
   return {
     username: 'Invoka AR',
     allowed_mentions: { parse: [] },
@@ -37,30 +40,55 @@ export function buildMessage({ title, body, url, number }) {
       description: cleanBody(body) || 'Nueva actualización disponible.',
       color: 0x8b5cf6,
       footer: { text: number ? `Actualización #${number}` : 'Actualización' },
-      timestamp: new Date().toISOString(),
+      timestamp: mergedAt || new Date().toISOString(),
     }],
   };
 }
 
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
 async function post(msg) {
-  const res = await fetch(DISCORD_WEBHOOK_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(msg),
-  });
-  if (!res.ok) throw new Error(`Discord respondió ${res.status}: ${await res.text()}`);
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const res = await fetch(`${DISCORD_WEBHOOK_URL}?wait=true`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(msg),
+    });
+    if (res.ok) return;
+    if (res.status === 429) {                                   // límite de Discord: esperar lo que pide
+      const { retry_after = 2 } = await res.json().catch(() => ({}));
+      await sleep(Math.ceil(retry_after * 1000) + 250);
+      continue;
+    }
+    throw new Error(`Discord respondió ${res.status}: ${await res.text()}`);
+  }
+  throw new Error('Discord no aceptó el mensaje tras varios intentos');
 }
 
-/** Últimos PR fusionados en main, del más antiguo al más nuevo. */
-async function recentMerged(n) {
+/** Todos los PR fusionados en main, del más antiguo al más nuevo. */
+async function allMerged() {
   const { GITHUB_TOKEN, REPO } = process.env;
-  const res = await fetch(`https://api.github.com/repos/${REPO}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=50`, {
-    headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: 'application/vnd.github+json' },
-  });
-  if (!res.ok) throw new Error(`GitHub respondió ${res.status}`);
-  const prs = (await res.json()).filter(p => p.merged_at)
-    .sort((a, b) => b.merged_at.localeCompare(a.merged_at)).slice(0, n);
-  return prs.reverse();
+  const prs = [];
+  for (let page = 1; ; page++) {
+    const res = await fetch(`https://api.github.com/repos/${REPO}/pulls?state=closed&base=main&per_page=100&page=${page}`, {
+      headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: 'application/vnd.github+json' },
+    });
+    if (!res.ok) throw new Error(`GitHub respondió ${res.status}`);
+    const batch = await res.json();
+    prs.push(...batch.filter(p => p.merged_at));
+    if (batch.length < 100) break;
+  }
+  return prs.sort((a, b) => a.merged_at.localeCompare(b.merged_at));
+}
+
+/** Qué PR publica el botón manual: «todas» o las últimas N, opcionalmente sólo del tramo DESDE–HASTA. */
+export function pickBackfill(prs, { backfill = '', desde = '', hasta = '' } = {}) {
+  const lo = parseInt(desde, 10) || 0;
+  const hi = parseInt(hasta, 10) || Infinity;
+  const inRange = prs.filter(p => p.number >= lo && p.number <= hi && !isInternal(p));
+  if (/^\s*tod[ao]s?\s*$/i.test(backfill)) return inRange;
+  const n = Math.max(1, parseInt(backfill, 10) || 8);
+  return inRange.slice(-n);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -69,13 +97,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.exit(0);
   }
   try {
-    const n = Math.min(20, Math.max(1, parseInt(process.env.BACKFILL, 10) || 0));
     if (process.env.BACKFILL) {
-      for (const p of await recentMerged(n)) {
-        if (isInternal(p)) { console.log(`Interno, no se anuncia: ${p.title}`); continue; }
-        await post(buildMessage({ title: p.title, body: p.body, url: p.html_url, number: p.number }));
-        console.log(`Publicado en Discord: ${p.title}`);
-        await new Promise(r => setTimeout(r, 1500));            // sin saturar el webhook
+      const { BACKFILL: backfill, DESDE: desde, HASTA: hasta } = process.env;
+      const list = pickBackfill(await allMerged(), { backfill, desde, hasta });
+      console.log(`Publicando ${list.length} actualizaciones…`);
+      for (const p of list) {
+        await post(buildMessage({ title: p.title, body: p.body, url: p.html_url, number: p.number, mergedAt: p.merged_at }));
+        console.log(`Publicado en Discord: #${p.number} ${p.title}`);
+        await sleep(2000);                                      // sin saturar el webhook
       }
     } else if (isInternal({ title: PR_TITLE, body: PR_BODY })) {
       console.log(`Interno, no se anuncia: ${PR_TITLE}`);

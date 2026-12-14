@@ -67,6 +67,8 @@ function buildIndex(data) {
   records.forEach((r, i) => add(r.n, i));
   records.forEach((r, i) => r.en && add(r.en, i));
   records.forEach((r, i) => r.f && r.f.forEach((f) => add(f.n, i)));
+  // Nombres alternativos impresos (Final Fantasy, Godzilla…): «Battle at the Big Bridge» → Fatal Push.
+  records.forEach((r, i) => r.a && r.a.forEach((a) => add(a, i)));
   // Índice de trigramas (sin espacios) para búsquedas aproximadas.
   const tri = new Map();
   keys.forEach(([k], ki) => {
@@ -167,18 +169,20 @@ export function searchNames(q, limit = 12) {
   const starts = [];
   const contains = [];
   // El nombre exacto siempre primero (escribir «Choque» no debe dar «Choque de realidades»).
-  if (db.byKey.has(k)) starts.push(db.byKey.get(k));
+  if (db.byKey.has(k)) starts.push([db.byKey.get(k), k]);
   for (const [key, i] of db.keys) {
-    if (key.startsWith(k)) starts.push(i);
-    else if (contains.length < limit && key.includes(k)) contains.push(i);
+    if (key.startsWith(k)) starts.push([i, key]);
+    else if (contains.length < limit && key.includes(k)) contains.push([i, key]);
     if (starts.length >= limit) break;
   }
   const seen = new Set();
   const out = [];
-  for (const i of [...starts, ...contains]) {
+  for (const [i, key] of [...starts, ...contains]) {
     if (seen.has(i)) continue;
     seen.add(i);
     const r = db.records[i];
+    const alias = r.a && r.a.find((a) => norm(a) === key);
+    if (alias) { out.push(alias); if (out.length >= limit) break; continue; }
     out.push(r.en && norm(r.en).startsWith(k) ? r.en : r.en && norm(r.en).includes(k) && !norm(r.n).includes(k) ? r.en : r.n);
     if (out.length >= limit) break;
   }

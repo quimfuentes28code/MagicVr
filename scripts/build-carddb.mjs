@@ -84,10 +84,19 @@ console.log(`   ${cards.size} cartas.`);
 
 console.log('2/2 Buscando las versiones en español (archivo grande, tarda un poco)…');
 let es = 0;
+let alias = 0;
 for await (const c of lines(await bulkUrl('all_cards'))) {
-  if (c.lang !== 'es' || !c.oracle_id) continue;
+  if (!c.oracle_id) continue;
   const rec = cards.get(c.oracle_id);
   if (!rec) continue;
+  // Nombres alternativos impresos (p. ej. Final Fantasy o Godzilla: «Battle at the Big
+  // Bridge» es Fatal Push). Así el escáner y el buscador también los encuentran.
+  for (const fl of [c.flavor_name, ...(c.card_faces || []).map((f) => f.flavor_name)]) {
+    if (!fl || fl === rec.n || (rec.a && rec.a.includes(fl))) continue;
+    (rec.a ||= []).push(fl);
+    alias++;
+  }
+  if (c.lang !== 'es') continue;
   const front = c.card_faces?.[0] || c;
   const name = c.printed_name || front.printed_name;
   if (!name) continue;
@@ -103,7 +112,7 @@ for await (const c of lines(await bulkUrl('all_cards'))) {
   rec.eDate = c.released_at;
   if (!/missing|placeholder/.test(c.image_status || '')) rec.ei = imageOf(c);
 }
-console.log(`   ${es} cartas con nombre en español.`);
+console.log(`   ${es} cartas con nombre en español, ${alias} nombres alternativos.`);
 
 const out = [];
 for (const r of cards.values()) {

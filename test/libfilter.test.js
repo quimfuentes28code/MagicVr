@@ -60,3 +60,14 @@ test('páginas y contadores de los filtros', async () => {
   assert.equal(c.colors.M, 1);
   assert.equal(c.cmc['2'], 1);
 });
+
+test('buscar por tipo en español: «nutria» encuentra las nutrias', async () => {
+  const { applyFilter, emptyFilter } = await import('../src/libfilter.js');
+  const list = [['a', { name: 'Valley Floodcaller', type: 'Creature — Otter Wizard', n: 1 }], ['b', { name: 'Forest', type: 'Basic Land — Forest', n: 1 }]];
+  const f = { ...emptyFilter(), q: 'nutria' };
+  const { default: assert } = await import('node:assert/strict');
+  const r = applyFilter(list, f);
+  assert.deepEqual((r.list || r).map((x) => x[0]), ['a']);
+  assert.deepEqual((applyFilter(list, { ...emptyFilter(), q: 'nutrias' }).list || applyFilter(list, { ...emptyFilter(), q: 'nutrias' })).map((x) => x[0]), ['a']);
+  assert.deepEqual((applyFilter(list, { ...emptyFilter(), q: 'otter' }).list || applyFilter(list, { ...emptyFilter(), q: 'otter' })).map((x) => x[0]), ['a']);
+});

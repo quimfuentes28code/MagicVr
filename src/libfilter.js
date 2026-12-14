@@ -63,10 +63,18 @@ function cmcOk(e, key) {
  * priceOf(entrada) → euros o null (sin precio todavía / sin conexión).
  * Dentro de cada grupo de filtros basta con cumplir uno (O); entre grupos, todos (Y).
  */
+// Tipos en español → inglés, para buscar «nutria», «dragón», «artefacto»… en la línea de tipo
+const TYPE_ES = {
+  criatura: 'creature', tierra: 'land', instantaneo: 'instant', conjuro: 'sorcery', encantamiento: 'enchantment', artefacto: 'artifact', legendaria: 'legendary', legendario: 'legendary', aura: 'aura', equipo: 'equipment', vehiculo: 'vehicle', batalla: 'battle',
+  nutria: 'otter', raton: 'mouse', rana: 'frog', conejo: 'rabbit', ardilla: 'squirrel', murcielago: 'bat', lagarto: 'lizard', ave: 'bird', pajaro: 'bird', zorro: 'fox', gato: 'cat', perro: 'dog', lobo: 'wolf', oso: 'bear', mapache: 'raccoon', tejon: 'badger', comadreja: 'weasel', hurón: 'ferret', huron: 'ferret', serpiente: 'snake', arana: 'spider', insecto: 'insect', pez: 'fish', tiburon: 'shark', pulpo: 'octopus', cangrejo: 'crab', tortuga: 'turtle', caballo: 'horse', elefante: 'elephant', simio: 'ape', mono: 'monkey', jabali: 'boar', cabra: 'goat', buey: 'ox', hipogrifo: 'hippogriff', grifo: 'griffin', fenix: 'phoenix', hidra: 'hydra', dinosaurio: 'dinosaur', dragon: 'dragon', angel: 'angel', demonio: 'demon', diablo: 'devil', elfo: 'elf', enano: 'dwarf', trasgo: 'goblin', duende: 'goblin', orco: 'orc', trol: 'troll', gigante: 'giant', zombi: 'zombie', vampiro: 'vampire', esqueleto: 'skeleton', espiritu: 'spirit', humano: 'human', mago: 'wizard', hechicero: 'warlock', clerigo: 'cleric', guerrero: 'warrior', soldado: 'soldier', caballero: 'knight', picaro: 'rogue', explorador: 'scout', druida: 'druid', chaman: 'shaman', monje: 'monk', asesino: 'assassin', pirata: 'pirate', merfolk: 'merfolk', tritón: 'merfolk', triton: 'merfolk', elemental: 'elemental', bestia: 'beast', horror: 'horror', golem: 'golem', construccion: 'construct', constructo: 'construct', thopter: 'thopter', faerie: 'faerie', hada: 'faerie', avatar: 'avatar', dios: 'god', ninja: 'ninja', samurai: 'samurai', fantasma: 'spirit', sapo: 'frog', abeja: 'insect', escarabajo: 'beetle', lagartija: 'lizard', salamandra: 'salamander', rata: 'rat', erizo: 'hedgehog',
+};
+const typeTerm = (k) => (TYPE_ES[k] || (k.length >= 4 && k.endsWith('s') ? TYPE_ES[k.slice(0, -1)] || TYPE_ES[k.slice(0, -2)] : null));
+
 export function applyFilter(list, f, priceOf = () => null) {
   const k = fold(f.q.trim());
+  const tk = k ? typeTerm(k) : null;
   let out = list.filter(([, e]) => {
-    if (k && !fold(e.name + ' ' + (e.printed || '')).includes(k)) return false;
+    if (k && !fold(e.name + ' ' + (e.printed || '')).includes(k) && !(k.length >= 3 && fold(e.type || '').includes(tk || k))) return false;
     if (f.types.length && !f.types.some((t) => typeOk(e, t))) return false;
     if (f.colors.length && !f.colors.some((c) => colorOk(e, c))) return false;
     if (f.cmc.length && !f.cmc.some((c) => cmcOk(e, c))) return false;

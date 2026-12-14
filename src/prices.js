@@ -15,11 +15,23 @@ const persist = () => {
 };
 
 let last = 0;
-async function call(path, init) {
-  const wait = Math.max(0, last + 110 - Date.now()); // Scryfall pide < 10 peticiones/s
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function call(path, init, tries = 4) {
+  // Scryfall pide < 10 peticiones/s (y menos en /cards/collection y búsquedas)
+  const gap = /^\/cards\/(collection|search|named)/.test(path) ? 520 : 110;
+  const wait = Math.max(0, last + gap - Date.now());
   last = Date.now() + wait;
-  if (wait) await new Promise((r) => setTimeout(r, wait));
-  const res = await fetch(API + path, { ...init, headers: { Accept: 'application/json', ...(init && init.body ? { 'Content-Type': 'application/json' } : {}) } });
+  if (wait) await sleep(wait);
+  let res;
+  try {
+    res = await fetch(API + path, { ...init, headers: { Accept: 'application/json', ...(init && init.body ? { 'Content-Type': 'application/json' } : {}) } });
+  } catch (err) {
+    // red caída un momento: se reintenta
+    if (tries > 1) { await sleep(800 * (5 - tries)); return call(path, init, tries - 1); }
+    throw err;
+  }
+  // demasiadas peticiones o fallo del servidor: se espera y se reintenta, en vez de quedarse sin precio
+  if ((res.status === 429 || res.status >= 500) && tries > 1) { await sleep(1000 * (5 - tries)); return call(path, init, tries - 1); }
   if (!res.ok) { const e = new Error('scryfall ' + res.status); e.status = res.status; throw e; }
   return res.json();
 }

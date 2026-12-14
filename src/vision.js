@@ -313,7 +313,7 @@ export class CardWatcher {
       if (skew < 4 && !q.forceWarp) quad = null;
     }
     const out = await analyze(img, {
-      gh, hint: this.hint, altFrom: this.hint ? 0 : this.altTurn, altCount: this.hint ? 0 : 2, encAbove: IMG.instant, quad, aspect, debug: !!window.__visionDebugImg,
+      gh, hint: this.hint, acceptedI: this.acceptedI ?? null, altFrom: this.hint ? 0 : this.altTurn, altCount: this.hint ? 0 : 2, encAbove: IMG.instant, quad, aspect, debug: !!window.__visionDebugImg,
       ...(this.free ? { find: true, maxAng: 50, track: this.track || null, flip: !this.track && (this.flipTurn = ((this.flipTurn || 0) + 1) % 3) === 0 } : {}),
     });
     if (out && out.dbg && window.__visionDebugImg) window.__visionDebugImg({ ...out.dbg, v: vv, quad });
@@ -326,6 +326,10 @@ export class CardWatcher {
       : res0;
     if (window.__visionDebug) window.__visionDebug({ image: true, loc, res });
     const present = res && res.d <= IMG.present;
+    // ¿es la carta ya aceptada? Misma carta y, si se aceptó por la imagen, misma ilustración:
+    // dos Bosques con ilustraciones distintas son dos cartas (el mismo Bosque en inglés o en
+    // español, no).
+    const isAccepted = !!(res && this.accepted && res.oracle === this.acceptedOracle && (this.acceptedI == null || res.sameArt !== false));
     if (this.free) this.lastFound = out.found || null;
     let sure = present && (res.d <= IMG.sure || (res.d <= IMG.present && res.margin >= IMG.bigMargin));
     // ¿lo encontrado es sólo la ilustración de una carta mayor? (p. ej. parece una tierra de arte completo)
@@ -345,11 +349,11 @@ export class CardWatcher {
           if (hq) [px, py] = applyH(hq, px, py);
           return videoToScreen(this.video, r.sx + px / ck, r.sy + py / ck);
         });
-      this.onOutline({ pts, oracle: res.oracle, state: this.accepted && res.oracle === this.acceptedOracle ? 'found' : sure ? 'sure' : 'reading' });
+      this.onOutline({ pts, oracle: res.oracle, state: isAccepted ? 'found' : sure ? 'sure' : 'reading' });
     } else this.onOutline(null);
     // la próxima lectura busca cerca del encuadre ajustado (mucho más rápido)
     // (sólo si está segura: si no, conviene seguir probando encuadres y propuestas distintas)
-    const tracking = sure || (present && this.accepted && res.oracle === this.acceptedOracle);
+    const tracking = sure || (present && isAccepted);
     if (this.free) {
       // sigue la carta reconocida desde su encuadre exacto (la próxima lectura es casi gratis)
       this.track = tracking && res0.loc ? res0.loc : null;
@@ -362,11 +366,12 @@ export class CardWatcher {
 
     // ¿Sigue en el círculo la carta ya aceptada?
     if (this.accepted) {
-      if (present && res.oracle === this.acceptedOracle) { this.missing = 0; return; }
-      if (sure && res.oracle !== this.acceptedOracle) this.missing = 3; // otra carta distinta
+      if (present && isAccepted) { this.missing = 0; return; }
+      if (sure && !isAccepted) this.missing = 3; // otra carta distinta (u otra ilustración)
       else if (++this.missing < 4) return;
       this.accepted = null;
       this.acceptedOracle = null;
+      this.acceptedI = null;
       this.onState({ phase: 'idle', text: this.idleText() });
     }
     if (Date.now() - this.lastAccept < (this.free ? 700 : 1200)) return;
@@ -392,7 +397,7 @@ export class CardWatcher {
         : res.d <= IMG.instant && res.margin >= IMG.instantMargin;
       if ((count >= 2 || instant) && !again) {
         const card = cardFromResult(res);
-        if (card) return this.accept(card, key);
+        if (card) { this.accept(card, key); this.acceptedI = res.i; return; }
       }
       this.onState({ phase: 'reading', text: readingText });
       return;
@@ -502,6 +507,7 @@ export class CardWatcher {
     this.acceptScale = this.scale || 1;
     this.accepted = norm(card.name);
     this.acceptedOracle = oracle || card.id || null;
+    this.acceptedI = null; // (lo pone el reconocimiento por imagen)
     this.missing = 0;
     this.last = null;
     this.lastAccept = Date.now();

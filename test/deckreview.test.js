@@ -95,3 +95,15 @@ test('pregunta libre: se valida y la respuesta sólo cita cartas de la colecció
   assert.deepEqual(a.cards, ['Sol Ring']);
   assert.equal(sanitizeAnswer({ respuesta: '' }, []), null);
 });
+
+test('respuesta con búsqueda web: separa la línea CARTAS y limpia el formato', async () => {
+  const { parseWebAnswer, buildAskMessages, cleanAskRequest } = await import('../supabase/functions/deck-review/logic.js');
+  const pool = ['Atraxa, Praetors\' Voice («Atraxa, voz de los pretores») [1] | {G}{W}{U}{B} | Legendary Creature | Flying.', 'Sol Ring [1] | {1} | Artifact | Add {C}{C}.'];
+  const a = parseWebAnswer('Te recomiendo **Atraxa**.\n• Según EDHREC es muy popular.\nCARTAS: Atraxa, Praetors\' Voice; Sol Ring; Black Lotus', pool);
+  assert.equal(a.text, 'Te recomiendo Atraxa.\n• Según EDHREC es muy popular.');
+  assert.deepEqual(a.cards, ['Atraxa, Praetors\' Voice', 'Sol Ring']);
+  const c = cleanAskRequest({ question: '¿Qué commander?', pool, candidates: ['Atraxa — 80 cartas caben'] });
+  const [sys, usr] = buildAskMessages(c.req, { web: true });
+  assert.match(sys.content, /BUSCA EN INTERNET/);
+  assert.match(usr.content, /CANDIDATOS A COMANDANTE/);
+});

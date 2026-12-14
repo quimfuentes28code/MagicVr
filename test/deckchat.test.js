@@ -146,7 +146,7 @@ test('conversación: al cambiar las tierras se recalcula el resto', () => {
 test('«qué commander me recomiendas y por qué»: recomienda uno y explica los motivos', () => {
   const mem = newChat();
   const r = chatTurn('QUE COMMANDER DE LOS QUE TENGO ME RECOMIENDAS Y PORQUE', mem, pool);
-  assert.ok(!r.askAi, 'lo entiende sin IA');
+  assert.ok(r.keepLocal && r.candidates.length, 'respuesta propia + datos para la IA');
   assert.match(r.lines[0], /te recomiendo/);
   assert.match(r.lines.join(' '), /cartas tuyas caben en sus colores/);
   assert.ok(r.chips && r.chips[0].startsWith('Commander con'));

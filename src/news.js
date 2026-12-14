@@ -7,7 +7,7 @@ const SEEN = 'mtgvr-news-seen';
 
 /** Redes sociales de Invoka. Vacío = no se muestra. */
 export const SOCIAL = {
-  discord: '',
+  discord: 'https://discord.gg/m3UNqKgw4f',
   instagram: '',
   tiktok: '',
   youtube: '',

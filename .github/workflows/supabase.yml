@@ -46,6 +46,12 @@ jobs:
           jq -n --rawfile q supabase/deckreview.sql '{query: $q}' > "$RUNNER_TEMP/q.json"
           curl -sS --fail-with-body -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @"$RUNNER_TEMP/q.json"
+      - name: Perfil personalizable
+        if: steps.check.outputs.skip != '1'
+        run: |
+          jq -n --rawfile q supabase/profile.sql '{query: $q}' > "$RUNNER_TEMP/q.json"
+          curl -sS --fail-with-body -X POST "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" --data @"$RUNNER_TEMP/q.json"
       - name: Claves de la IA
         if: steps.check.outputs.skip != '1'
         run: |

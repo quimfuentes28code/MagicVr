@@ -53,15 +53,15 @@ jobs:
           [ -n "$GROQ_API_KEY" ] && args+=("GROQ_API_KEY=$GROQ_API_KEY")
           [ -n "$GEMINI_API_KEY" ] && args+=("GEMINI_API_KEY=$GEMINI_API_KEY")
           if [ ${#args[@]} -gt 0 ]; then
-            supabase secrets set --project-ref "$PROJECT_REF" "${args[@]}"
+            supabase secrets set --yes --project-ref "$PROJECT_REF" "${args[@]}"
           else
             echo "::warning::No hay GROQ_API_KEY ni GEMINI_API_KEY: la IA de mazos no podrá responder."
           fi
       - name: Publicar funciones
         if: steps.check.outputs.skip != '1'
         run: |
-          supabase functions deploy deck-review --project-ref "$PROJECT_REF" --use-api
-          supabase functions deploy deck-import --project-ref "$PROJECT_REF" --use-api
+          supabase functions deploy deck-review --yes --project-ref "$PROJECT_REF" --use-api
+          supabase functions deploy deck-import --yes --project-ref "$PROJECT_REF" --use-api
       - name: Comprobar que responde
         if: steps.check.outputs.skip != '1'
         run: |

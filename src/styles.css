@@ -2025,3 +2025,7 @@ html.fx-low .lib-card.is-foil::after { display: none; }
   .pf-show { gap: 8px; }
   .pf-edit { margin-left: 0; }
 }
+/* cartas quitadas: botón «Recuperar» a la derecha */
+.rs-item.rm-item { grid-template-columns: 34px 1fr auto; }
+.rs-item.rm-item img, .rs-item.rm-item .rs-noimg { grid-row: span 2; }
+.rs-item.rm-item .act { grid-column: 3; grid-row: 1 / span 2; }

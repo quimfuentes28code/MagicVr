@@ -22,6 +22,7 @@ import { getPrice, getPrices, printIdOf, euros, PRICE_NOTE, entryUnit, foilCount
 import { SORTS, TYPES, COLORS, CMCS, PRICES, emptyFilter, activeCount, applyFilter, paginate, filterCounts } from '../libfilter.js';
 import { typeEs } from '../translate.js';
 import { progressOf, normProgress } from '../progress.js';
+import { snapshot, removals, appendLog, restore } from '../removedlog.js';
 import { startRescan, claim, unclaim, missingOf as rescanMissing, summary as rescanSummary, removeMissing } from '../rescan.js';
 
 const KEY = 'mtgvr-library';
@@ -43,9 +44,23 @@ function load() {
   return v;
 }
 let lib = load();
+// registro de cartas quitadas (para poder recuperarlas)
+const RM_KEY = 'mtgvr-removed';
+let snap = snapshot(lib.collection);
+let removeWhy = '';
+export function removedLog() { try { return JSON.parse(localStorage.getItem(RM_KEY) || '[]'); } catch { return []; } }
+function setRemovedLog(v) { try { localStorage.setItem(RM_KEY, JSON.stringify(v)); } catch { /* */ } }
+function trackRemovals(why) {
+  const r = removals(snap, lib.collection, why);
+  if (r.length) setRemovedLog(appendLog(removedLog(), r));
+  snap = snapshot(lib.collection);
+}
+/** Las cambios dentro de fn que quiten cartas no se apuntan (p. ej. «Deshacer» un escaneo). */
+function quietly(fn) { removeWhy = null; try { fn(); } finally { removeWhy = ''; } }
 const saveHooks = new Set();
 function save() {
   lib.updated = Date.now();
+  if (removeWhy === null) snap = snapshot(lib.collection); else trackRemovals(removeWhy || 'quitada a mano');
   try { localStorage.setItem(KEY, JSON.stringify(lib)); } catch { toast('No se pudo guardar la biblioteca (¿memoria llena?).', 'warn'); }
   for (const fn of saveHooks) { try { fn(lib); } catch { /* */ } }
 }
@@ -55,6 +70,7 @@ export const getLibrary = () => lib;
 export function setLibrary(v) {
   if (!v || !Array.isArray(v.decks)) return;
   lib = { decks: v.decks, collection: v.collection || {}, virtual: v.virtual || {}, updated: v.updated || Date.now(), deleted: v.deleted || [], progress: progressOf(v) };
+  trackRemovals('sincronización');
   try { localStorage.setItem(KEY, JSON.stringify(lib)); } catch { /* */ }
 }
 export function onLibrarySave(fn) { saveHooks.add(fn); return () => saveHooks.delete(fn); }
@@ -543,6 +559,7 @@ function collectionView() {
     ? h('div', { class: 'lib-actions' },
       h('button', { class: 'gem small', onClick: () => scanScreen({ collection: true }) }, icon('eye'), 'Escanear cartas'),
       h('button', { class: 'gem small bronze', title: 'Escanear con el móvil en vertical: para añadir cartas rápido al abrir un sobre', onClick: () => scanScreen({ collection: true, portrait: true }) }, '📱 En vertical'),
+      removedLog().length ? h('button', { class: 'gem small bronze', title: 'Cartas que has quitado de tu colección: puedes recuperarlas', onClick: () => removedSheet() }, '♻️ Quitadas') : null,
       all.length ? h('button', { class: 'gem small bronze', title: 'Vuelve a pasar todas tus cartas: las que ya tienes se quedan igual, se añaden las nuevas y te digo las que faltan', onClick: () => rescanStart() }, loadRescan() ? '🔄 Seguir reescaneo' : '🔄 Reescanear') : null,
       h('button', { class: 'gem small bronze', onClick: () => openPicker((card) => { addTo(lib.collection, card); save(); toast(`${displayName(card)} añadida a tu colección.`); libraryHome('coll'); }, { title: 'Añadir a la colección', confirmLabel: 'Añadir', showLands: true, price: true }) }, icon('grimoire'), 'Añadir buscando'))
     : h('div', { class: 'lib-actions' },
@@ -660,6 +677,34 @@ function addToDeckSheet(e) {
  * al mazo (o a la colección). Para varias copias: quita la carta y vuelve a ponerla
  * (o pulsa +1).
  */
+// ------------------------------------------------------------ cartas quitadas
+function removedSheet() {
+  lib = load();
+  let log = removedLog();
+  const when = (t) => new Date(t).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const back = (items) => {
+    for (const it of items) restore(lib.collection, it);
+    const set = new Set(items);
+    log = log.filter((x) => !set.has(x));
+    setRemovedLog(log);
+    quietly(save);
+  };
+  const list = h('div', { class: 'rs-list' });
+  const paintList = () => clear(list).append(...log.slice(0, 300).map((it) => h('div', { class: 'rs-item rm-item' },
+    it.e.image ? h('img', { src: it.e.image.replace('/normal/', '/small/'), alt: '', loading: 'lazy' }) : h('span', { class: 'rs-noimg' }),
+    h('span', { class: 'rs-name' }, entryName(it.e), it.n > 1 ? h('b', {}, ' ×' + it.n) : null),
+    h('small', { class: 'muted' }, `${it.why || 'quitada'} · ${when(it.t)}`),
+    h('button', { class: 'act small', onClick: () => { back([it]); toast(`${entryName(it.e)} vuelve a tu colección.`); paintList(); } }, 'Recuperar'))));
+  paintList();
+  const close = sheet(h('div', { class: 'rs-report' },
+    h('h3', {}, '♻️ Cartas quitadas de tu colección'),
+    h('p', { class: 'muted' }, 'Cada carta que sale de tu colección se apunta aquí. Si alguna se quitó por error, recupérala.'),
+    list,
+    h('div', { class: 'actions' },
+      h('button', { class: 'act primary', onClick: () => { const n = log.reduce((a, x) => a + x.n, 0); back(log.slice()); close(); libraryHome('coll'); toast(`Recuperadas ${n} cartas.`); } }, 'Recuperar todas'),
+      h('button', { class: 'act', onClick: () => { close(); libraryHome('coll'); } }, 'Cerrar'))));
+}
+
 // ------------------------------------------------------------ reescaneo
 // Se guarda en el dispositivo para poder seguir otro día (1000 cartas no se pasan de golpe).
 const RS_KEY = 'mtgvr-rescan';
@@ -711,7 +756,7 @@ function rescanReport(st) {
       s.missing ? h('button', { class: 'act danger', onClick: () => {
         if (!confirm(`¿Quitar de tu colección las ${s.missing} cartas que no han aparecido? Tus mazos no cambian.`)) return;
         const n = removeMissing(st, lib.collection);
-        save(); saveRescan(null); close(); libraryHome('coll');
+        removeWhy = 'reescaneo'; try { save(); } finally { removeWhy = ''; } saveRescan(null); close(); libraryHome('coll');
         toast(`Quitadas ${n} cartas de tu colección.`);
       } }, 'Quitar las que faltan') : null,
       h('button', { class: 'act', onClick: () => { saveRescan(null); close(); libraryHome('coll'); toast('Reescaneo terminado. Tu colección se queda como está.'); } }, 'Terminar y dejarlo así')),
@@ -724,7 +769,9 @@ function scanScreen({ deckId = null, collection = false, portrait = null, rescan
   if (portrait == null) { try { portrait = localStorage.getItem('mtgvr-scan-portrait') === '1'; } catch { portrait = false; } }
   try { localStorage.setItem('mtgvr-scan-portrait', portrait ? '1' : '0'); } catch { /* */ }
   const deck = deckId ? lib.decks.find((d) => d.id === deckId) : null;
-  const store = deck ? deck.cards : lib.collection;
+  // se busca cada vez: si la biblioteca se recarga (sincronización) no se pierde nada de lo escaneado
+  const store0 = deck ? deck.cards : lib.collection;
+  const S = () => { if (!deck) return lib.collection; const d = lib.decks.find((x) => x.id === deck.id); return d ? d.cards : store0; };
   const rs = deck ? null : rescan;
   const label = deck ? deck.name : rs ? 'Reescaneo de tu colección' : 'Mi colección';
   const video = h('video', { class: 'cam scan-cam', autoplay: true, muted: true, playsinline: true });
@@ -741,7 +788,7 @@ function scanScreen({ deckId = null, collection = false, portrait = null, rescan
   outline.append(poly);
   const history = []; // [{ k, name }]
   const paintCount = () => {
-    const n = countOf(store);
+    const n = countOf(S());
     if (rs) { const r = rescanSummary(rs); counter.textContent = `${r.scanned} escaneadas · ${r.already} ya las tenías · ${r.added} nuevas`; return; }
     counter.textContent = deck ? `${n}/${target(deck)} cartas` : `${n} cartas en tu colección`;
   };
@@ -749,7 +796,7 @@ function scanScreen({ deckId = null, collection = false, portrait = null, rescan
     const keys = [];
     for (let i = history.length - 1; i >= 0 && keys.length < 6; i--) if (!keys.includes(history[i].k)) keys.push(history[i].k);
     clear(recent).append(...keys.map((k, i) => {
-      const e = store[k];
+      const e = S()[k];
       if (!e) return null;
       const lastH = rs ? [...history].reverse().find((x) => x.k === k) : null;
       return h('div', { class: 'scan-item' + (i === 0 ? ' last' : '') },
@@ -782,13 +829,13 @@ function scanScreen({ deckId = null, collection = false, portrait = null, rescan
       }
     }
     const isFoil = !deck && scanFoil;
-    const k = addTo(store, card, 1, isFoil);
-    if (deck) syncCollection(deck, k);
+    const k = addTo(S(), card, 1, isFoil);
+    if (deck) syncCollection(lib.decks.find((x) => x.id === deck.id) || deck, k);
     save();
     history.push({ k, foil: isFoil, new: !!rs });
     if (rs) { rs.added += 1; saveRescan(rs); }
     const hk = history[history.length - 1];
-    getPrice(store[k]).then((p) => { const u = unitPrices(p); const v = isFoil ? u.foil : u.normal; hk.v = v != null ? v : 0; paintValue(); });
+    getPrice(S()[k]).then((p) => { const u = unitPrices(p); const v = isFoil ? u.foil : u.normal; hk.v = v != null ? v : 0; paintValue(); });
     flash();
     paintCount();
     paintRecent();
@@ -802,13 +849,13 @@ function scanScreen({ deckId = null, collection = false, portrait = null, rescan
   const undo = () => {
     const last = history.pop();
     if (last && last.old) { unclaim(rs, last.k); saveRescan(rs); paintCount(); paintRecent(); toast('Deshecho.'); return; }
-    if (!last || !store[last.k]) return;
+    if (!last || !S()[last.k]) return;
     if (last.new && rs) { rs.added = Math.max(0, rs.added - 1); saveRescan(rs); }
-    store[last.k].n -= 1;
-    if (last.foil && store[last.k].foil) store[last.k].foil -= 1;
-    if (store[last.k].n <= 0) delete store[last.k];
-    else if (store[last.k].foil != null) { store[last.k].foil = foilCount(store[last.k]); if (!store[last.k].foil) delete store[last.k].foil; }
-    save();
+    S()[last.k].n -= 1;
+    if (last.foil && S()[last.k].foil) S()[last.k].foil -= 1;
+    if (S()[last.k].n <= 0) delete S()[last.k];
+    else if (S()[last.k].foil != null) { S()[last.k].foil = foilCount(S()[last.k]); if (!S()[last.k].foil) delete S()[last.k].foil; }
+    quietly(save);
     paintCount();
     paintRecent();
     paintValue();

@@ -31,19 +31,46 @@ export function buildMessage({ title, body, url, number }) {
   };
 }
 
+async function post(msg) {
+  const res = await fetch(DISCORD_WEBHOOK_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(msg),
+  });
+  if (!res.ok) throw new Error(`Discord respondió ${res.status}: ${await res.text()}`);
+}
+
+/** Últimos PR fusionados en main, del más antiguo al más nuevo. */
+async function recentMerged(n) {
+  const { GITHUB_TOKEN, REPO } = process.env;
+  const res = await fetch(`https://api.github.com/repos/${REPO}/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=50`, {
+    headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: 'application/vnd.github+json' },
+  });
+  if (!res.ok) throw new Error(`GitHub respondió ${res.status}`);
+  const prs = (await res.json()).filter(p => p.merged_at)
+    .sort((a, b) => b.merged_at.localeCompare(a.merged_at)).slice(0, n);
+  return prs.reverse();
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   if (!DISCORD_WEBHOOK_URL) {
     console.log('Sin DISCORD_WEBHOOK_URL: no se publica nada.');
     process.exit(0);
   }
-  const res = await fetch(DISCORD_WEBHOOK_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(buildMessage({ title: PR_TITLE, body: PR_BODY, url: PR_URL, number: PR_NUMBER })),
-  });
-  if (!res.ok) {
-    console.error(`Discord respondió ${res.status}: ${await res.text()}`);
+  try {
+    const n = Math.min(20, Math.max(1, parseInt(process.env.BACKFILL, 10) || 0));
+    if (process.env.BACKFILL) {
+      for (const p of await recentMerged(n)) {
+        await post(buildMessage({ title: p.title, body: p.body, url: p.html_url, number: p.number }));
+        console.log(`Publicado en Discord: ${p.title}`);
+        await new Promise(r => setTimeout(r, 1500));            // sin saturar el webhook
+      }
+    } else {
+      await post(buildMessage({ title: PR_TITLE, body: PR_BODY, url: PR_URL, number: PR_NUMBER }));
+      console.log(`Publicado en Discord: ${PR_TITLE}`);
+    }
+  } catch (e) {
+    console.error(e.message);
     process.exit(1);
   }
-  console.log(`Publicado en Discord: ${PR_TITLE}`);
 }

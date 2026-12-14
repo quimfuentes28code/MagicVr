@@ -1,14 +1,20 @@
 name: Actualizaciones en Discord
 
 # Cada PR fusionado en main se anuncia en el canal de actualizaciones de Discord.
+# A mano (Actions → Run workflow) publica las últimas N actualizaciones ya fusionadas.
 on:
   pull_request:
     types: [closed]
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      ultimas:
+        description: 'Cuántas actualizaciones recientes publicar'
+        default: '8'
 
 jobs:
   anunciar:
-    if: github.event.pull_request.merged == true
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,4 +27,8 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          BACKFILL: ${{ github.event.inputs.ultimas }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
         run: node .github/scripts/discord-update.mjs

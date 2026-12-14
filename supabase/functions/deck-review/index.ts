@@ -14,7 +14,7 @@
 // Tabla de límites: supabase/deckreview.sql.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { cleanRequest, buildMessages, parseReply, sanitizeReview, rateDecision, providersFrom, cleanBuildRequest, buildBuildMessages, sanitizeBuild, cleanAskRequest, buildAskMessages, sanitizeAnswer } from './logic.js';
+import { cleanRequest, buildMessages, parseReply, sanitizeReview, rateDecision, providersFrom, cleanBuildRequest, buildBuildMessages, sanitizeBuild, cleanAskRequest, buildAskMessages, sanitizeAnswer, parseWebAnswer } from './logic.js';
 
 const env = (k: string) => Deno.env.get(k) || '';
 const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
@@ -78,6 +78,46 @@ async function ask(messages: unknown[], maxTokens = 1800) {
   throw Object.assign(new Error(String(last || 'Sin respuesta')), { detail: String(last || '').slice(0, 300) });
 }
 
+// Gemini con búsqueda de Google: la IA consulta internet (guías, EDHREC, artículos) antes
+// de responder y devuelve las fuentes. Texto libre (con búsqueda no se puede pedir JSON).
+async function askWeb(system: string, user: string, maxTokens = 2500) {
+  const key = env('GEMINI_API_KEY');
+  if (!key) throw new Error('sin Gemini');
+  const models = env('GEMINI_WEB_MODEL') ? [env('GEMINI_WEB_MODEL')] : ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.5-flash-lite'];
+  let last = '';
+  const deadline = Date.now() + 100000;
+  for (const model of models) {
+    const left = deadline - Date.now();
+    if (left < 15000) break;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), Math.min(70000, left));
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST', signal: ctrl.signal,
+        headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: 'user', parts: [{ text: user }] }],
+          tools: [{ google_search: {} }],
+          generationConfig: { temperature: 0.4, maxOutputTokens: maxTokens, thinkingConfig: { thinkingBudget: 1024 } },
+        }),
+      }).finally(() => clearTimeout(timer));
+      const raw = await r.text().catch(() => '');
+      let j: any = null;
+      try { j = JSON.parse(raw); } catch { j = null; }
+      if (!r.ok) { last = `Gemini web (${model}) ${r.status}: ${j?.error?.message || raw.slice(0, 160)}`; console.warn(last); continue; }
+      const cand = j?.candidates?.[0];
+      const text = (cand?.content?.parts || []).map((x: any) => x.text || '').join('').trim();
+      if (!text) { last = `Gemini web (${model}): sin texto`; continue; }
+      const sources = (cand?.groundingMetadata?.groundingChunks || []).map((c: any) => c.web).filter((w: any) => w && w.uri)
+        .map((w: any) => ({ title: String(w.title || '').slice(0, 80), url: String(w.uri) })).slice(0, 6);
+      const queries = (cand?.groundingMetadata?.webSearchQueries || []).slice(0, 6);
+      return { text, sources, queries, provider: 'Gemini + Google' };
+    } catch (e) { last = `Gemini web (${model}): ${(e as any)?.name === 'AbortError' ? 'tardó demasiado' : e}`; console.warn(last); }
+  }
+  throw Object.assign(new Error(last || 'sin respuesta'), { detail: last.slice(0, 300) });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return fail('Método no permitido.', 405);
@@ -95,8 +135,14 @@ Deno.serve(async (req) => {
     if (!gate.ok) return fail(gate.reason!, 429);
     await db.from('deck_reviews').insert({ ip, user_id: user });
     if (asking) {
-      // pregunta libre sobre la colección
+      // pregunta libre sobre la colección: primero consultando internet; si no se puede, sin internet
       const r = c.req as any;
+      try {
+        const [sys, usr] = buildAskMessages(r, { web: true }).map((m: any) => m.content);
+        const w = await askWeb(sys, usr);
+        const answer = parseWebAnswer(w.text, r.pool);
+        if (answer) return json({ ok: true, answer: { ...answer, sources: w.sources, queries: w.queries, web: true }, provider: w.provider });
+      } catch (e) { console.warn('sin búsqueda web:', (e as any)?.message); }
       const { parsed, provider } = await ask(buildAskMessages(r), 1500);
       const answer = sanitizeAnswer(parsed, r.pool);
       if (!answer) return fail('La IA no ha dado una respuesta válida. Prueba otra vez.', 502);

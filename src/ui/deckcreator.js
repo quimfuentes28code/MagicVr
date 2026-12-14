@@ -194,7 +194,7 @@ export function openChat() {
     try { res = res || chatTurn(text, chat.mem, myPool()); } catch (e) { console.error(e); res = { lines: ['Algo ha fallado al montar el mazo. Prueba a pedírmelo de otra forma.'] }; }
     Object.assign(wait, res, { wait: false, q: text });
     // lo que el asistente no entiende se lo pregunta a la IA (con tu colección)
-    if (res.askAi && reviewEnabled() && navigator.onLine !== false) return askAi(text, wait);
+    if (res.askAi && reviewEnabled() && navigator.onLine !== false) return askAi(text, wait, res.candidates);
     if (res.steps && res.deck) { paint(); setTimeout(() => stepMode(res.deck, optsOf(res.deck), () => openChat(), chat.mem.seed), 700); return; }
     if (res.save && res.deck) {
       const deck = saveAuto(res.deck, chatDeckName(res.deck), false, true);
@@ -205,19 +205,28 @@ export function openChat() {
     paint();
   };
   // pregunta libre a la IA sobre tu colección
-  const askAi = async (question, msg) => {
-    const local = msg.lines;
-    Object.assign(msg, { wait: true, askAi: false, chips: null, lines: ['🧠 Se lo pregunto a la IA con tu colección… (puede tardar unos segundos)'] });
+  const askAi = async (question, msg, candidates = msg.candidates || []) => {
+    const local = { lines: msg.lines, cards: msg.cards, chips: msg.chips };
+    Object.assign(msg, { wait: true, askAi: false, chips: null, cards: null, sources: null, candidates,
+      lines: ['🧠 La IA está buscando en internet y estudiando tu colección… (puede tardar hasta un minuto)'] });
     paint();
     try {
       const lib = L.reload();
       const decks = (lib.decks || []).slice(0, 12).map((d) => `${d.name} (${d.format === 'commander' ? 'Commander' : 'Duelo'}, ${Object.values(d.cards || {}).reduce((a, c) => a + (c.n || 0), 0)} cartas)`);
       const history = chat.log.filter((m) => m !== msg && !m.wait).slice(-6).map((m) => `${m.who === 'me' ? 'Jugador' : 'Asistente'}: ${(m.lines || []).join(' ').slice(0, 300)}`);
-      const a = await aiAsk(question, myPool(), { decks, history });
-      Object.assign(msg, { wait: false, lines: ['🧠 ' + a.text.split('\n')[0], ...a.text.split('\n').slice(1).map((l) => l.trim()).filter(Boolean)],
-        cards: a.cards.map((x) => ({ card: x.card, n: x.owned, note: x.card.typeLine })) });
+      const a = await aiAsk(question, myPool(), { decks, history, candidates });
+      const parts = a.text.split('\n').map((l) => l.trim()).filter(Boolean);
+      Object.assign(msg, { wait: false, lines: ['🧠 ' + parts[0], ...parts.slice(1)],
+        sources: a.sources, web: a.web,
+        cards: a.cards.map((x) => ({ card: x.card, n: x.owned, note: x.card.typeLine })),
+        // botones para montar el mazo con los comandantes que recomienda la IA (los suyos primero)
+        chips: msg.keepLocal ? (() => {
+          const cmd = a.cards.filter((x) => canBeCommander(x.card)).map((x) => `Commander con ${(x.card.printedName || x.card.name).split(',')[0]} de comandante`);
+          return cmd.length ? [...new Set([...cmd, ...(local.chips || [])])].slice(0, 3) : local.chips;
+        })() : null });
     } catch (e) {
-      Object.assign(msg, { wait: false, askAi: true, lines: ['⚠ ' + (e.message || 'La IA no ha podido responder.'), ...local.slice(0, 1)] });
+      Object.assign(msg, { wait: false, askAi: true, ...local,
+        lines: ['⚠ ' + (e.message || 'La IA no ha podido responder.') + (msg.keepLocal ? ' Mientras tanto, esto es lo que calcula la app:' : ''), ...(msg.keepLocal ? local.lines : local.lines.slice(0, 1))] });
     }
     paint();
   };
@@ -254,7 +263,9 @@ export function openChat() {
       h('button', { class: 'act small primary', onClick: () => stepMode(m.deck, optsOf(m.deck), () => openChat(), chat.mem.seed) }, '🃏 Carta a carta'),
       i === chat.log.length - 1 || m.deck === chat.mem.deck ? h('button', { class: 'act small', onClick: () => send('Guárdalo') }, '💾 Guardar') : null,
       reviewEnabled() && !m.deck.ai && m.deck === chat.mem.deck ? h('button', { class: 'act small primary dc-aibtn', onClick: () => aiBuild(m.deck) }, '🧠 Que la IA lo monte') : null) : null,
-    m.askAi && m.q && reviewEnabled() ? h('div', { class: 'dc-msgdeck' }, h('button', { class: 'act small primary dc-aibtn', onClick: () => askAi(m.q, m) }, '🧠 Preguntar a la IA')) : null,
+    m.askAi && m.q && reviewEnabled() && !m.wait ? h('div', { class: 'dc-msgdeck' }, h('button', { class: 'act small primary dc-aibtn', onClick: () => askAi(m.q, m) }, '🧠 Preguntar a la IA')) : null,
+    m.sources && m.sources.length ? h('div', { class: 'dc-sources' }, h('span', { class: 'muted' }, m.web ? 'Fuentes consultadas: ' : 'Fuentes: '),
+      m.sources.map((x) => h('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer' }, x.title || new URL(x.url).hostname))) : null,
     m.savedId ? h('div', { class: 'dc-msgdeck' }, h('button', { class: 'act small primary', onClick: () => L.deckScreen(m.savedId) }, '📖 Abrir el mazo'), h('button', { class: 'act small', onClick: () => openBuilder(m.savedId) }, '🛠 Ajustarlo a mano')) : null,
     m.cards && m.cards.length ? h('div', { class: 'dc-list dc-msgcards' }, m.cards.map((x) => cardRow(x.card, x.n, x.note))) : null);
   const paint = () => {

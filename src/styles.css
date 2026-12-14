@@ -1923,3 +1923,5 @@ html.fx-low .lib-card.is-foil::after { display: none; }
 .dc-aiplan b { font-family: var(--title); color: #4a2a6a; }
 .dc-aiplan p { margin: 4px 0; }
 .dc-aiplan ul { margin: 4px 0; padding-left: 20px; }
+.dc-sources { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; margin-top: 8px; font-size: .85em; }
+.dc-sources a { color: #5a3a8a; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }

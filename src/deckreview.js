@@ -149,7 +149,7 @@ export async function reviewDeck(input, pool) {
  * Pregunta libre a la IA sobre tu colección (lo que el asistente normal no entiende).
  * Se le pasan las cartas más relevantes: legendarias primero (comandantes), luego las mejores.
  */
-export async function aiAsk(question, pool, { decks = [], history = [] } = {}) {
+export async function aiAsk(question, pool, { decks = [], history = [], candidates = [] } = {}) {
   const ranked = pool.filter((x) => !x.card.isBasicLand && !/\bBasic\b/.test(x.card.typeLine || ''))
     .map((x) => ({ x, s: (x.card.isLegendary && x.card.isCreature ? 100 : 0) + baseScore(x.card, 'midrange', 'commander') }))
     .sort((a, b) => b.s - a.s).slice(0, ASK.maxPool).map(({ x }) => x);
@@ -159,9 +159,10 @@ export async function aiAsk(question, pool, { decks = [], history = [] } = {}) {
     return `${c.name}${c.printedName && c.printedName !== c.name ? ` («${c.printedName}»)` : ''} [${x.owned}] | ${c.manaCost || '—'} | ${c.typeLine || ''} | ${text}`;
   });
   const total = pool.reduce((a, x) => a + (x.owned || 1), 0);
-  const j = await callAi({ mode: 'ask', question: String(question).slice(0, ASK.maxQuestion), pool: lines, decks, history, total });
+  const j = await callAi({ mode: 'ask', question: String(question).slice(0, ASK.maxQuestion), pool: lines, decks, history, candidates, total });
   const a = sanitizeAnswer({ respuesta: j.answer && j.answer.text, cartas: j.answer && j.answer.cards }, lines);
   if (!a) throw new Error('La IA no ha dado una respuesta válida. Prueba otra vez.');
   const byName = new Map(ranked.map((x) => [x.card.name, x]));
-  return { text: a.text, cards: a.cards.map((n) => byName.get(n)).filter(Boolean), provider: j.provider };
+  const sources = ((j.answer && j.answer.sources) || []).filter((x) => x && /^https:\/\//.test(x.url)).slice(0, 6);
+  return { text: a.text, cards: a.cards.map((n) => byName.get(n)).filter(Boolean), sources, web: !!(j.answer && j.answer.web), provider: j.provider };
 }

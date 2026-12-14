@@ -304,7 +304,10 @@ function answerQuestion(r, pool, mem) {
       if (x.best.length) r.push(`las mejores piezas que tendría: ${x.best.map(nameOf).join(', ')}`);
       return r.join('; ') + '.';
     };
+    // datos para la IA (que además consulta internet antes de recomendar)
+    const candidates = all.slice(0, 12).map((x) => `${x.L.card.name}${x.L.card.printedName && x.L.card.printedName !== x.L.card.name ? ` («${x.L.card.printedName}»)` : ''} — colores ${x.ident.join('') || 'incoloro'}; ${x.fit} cartas suyas caben; ${x.syn} combinan con su habilidad${x.themes.length ? '; temas: ' + x.themes.join(', ') : ''}${x.best.length ? '; mejores piezas: ' + x.best.map((c) => c.name).join(', ') : ''}`);
     return {
+      askAi: true, keepLocal: true, candidates,
       lines: [`De tus ${all.length} posibles comandantes, te recomiendo ${nameOf(top[0].L.card)}. He comparado el mazo que saldría con cada uno usando tus cartas:`,
         ...top.map((x, i) => `${i + 1}. ${nameOf(x.L.card)}: ${why(x)}`),
         'Dime «Commander con … de comandante» y te lo monto.'],

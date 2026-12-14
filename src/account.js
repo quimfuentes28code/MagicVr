@@ -4,9 +4,11 @@
 
 import { mergeProgress, progressOf } from './progress.js';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { cleanPatch, topCardsOf, statsOf } from './profile.js';
 
 export const accountsEnabled = () => !!(SUPABASE_URL && SUPABASE_KEY);
 
+const PROFILE_COLS = 'id, username, rating, wins, losses, avatar, banner, frame, motto, showcase, top_cards, stats, created_at';
 let client = null;
 let current = null; // { id, email, username, rating, wins, losses }
 const listeners = new Set();
@@ -28,8 +30,10 @@ const emit = () => { for (const fn of listeners) fn(current); };
 async function loadProfile(session) {
   if (!session) { if (current) { current = null; emit(); } return null; }
   const c = await sb();
-  const { data } = await c.from('profiles').select('username, rating, wins, losses').eq('id', session.user.id).maybeSingle();
-  current = { id: session.user.id, email: session.user.email, username: data?.username || session.user.user_metadata?.username || 'Planeswalker', rating: data?.rating ?? 1000, wins: data?.wins ?? 0, losses: data?.losses ?? 0 };
+  let { data, error } = await c.from('profiles').select(PROFILE_COLS).eq('id', session.user.id).maybeSingle();
+  // (si la base aún no tiene los campos del perfil personalizable)
+  if (error) ({ data } = await c.from('profiles').select('username, rating, wins, losses').eq('id', session.user.id).maybeSingle());
+  current = { ...(data || {}), id: session.user.id, email: session.user.email, username: data?.username || session.user.user_metadata?.username || 'Planeswalker', rating: data?.rating ?? 1000, wins: data?.wins ?? 0, losses: data?.losses ?? 0 };
   emit();
   return current;
 }
@@ -185,4 +189,44 @@ export async function refreshProfile() {
   const c = await sb();
   const { data } = await c.auth.getSession();
   return loadProfile(data.session);
+}
+
+// ------------------------------------------------------------ perfil público
+
+/** Perfil público de otro jugador (por id o por nombre de usuario). */
+export async function publicProfile({ id = null, username = null }) {
+  const c = await sb();
+  let q = c.from('profiles').select(PROFILE_COLS);
+  q = id ? q.eq('id', id) : q.eq('username', username);
+  const { data, error } = await q.maybeSingle();
+  if (error) throw new Error(es(error));
+  if (!data) throw new Error('Ese jugador no existe.');
+  // puesto en la clasificación
+  const { count } = await c.from('profiles').select('id', { count: 'exact', head: true }).gt('rating', data.rating);
+  return { ...data, rank: (count || 0) + 1 };
+}
+
+/** Cambia el aspecto de tu perfil (avatar, fondo, marco, lema, cartas para presumir). */
+export async function updateProfile(patch) {
+  if (!current) throw new Error('Tienes que entrar en tu cuenta.');
+  const clean = cleanPatch(patch, current.rating);
+  const c = await sb();
+  const { data, error } = await c.from('profiles').update({ ...clean, updated_at: new Date().toISOString() }).eq('id', current.id).select(PROFILE_COLS).maybeSingle();
+  if (error) throw new Error(es(error));
+  current = { ...current, ...(data || clean) };
+  emit();
+  return current;
+}
+
+/** Publica en tu perfil tus cartas más usadas y el resumen de tu biblioteca. */
+let lastSummary = '';
+export async function publishSummary(lib) {
+  if (!current) return;
+  const top = topCardsOf(lib);
+  const stats = statsOf(lib);
+  const key = JSON.stringify([top, stats]);
+  if (key === lastSummary) return;
+  const c = await sb();
+  const { error } = await c.from('profiles').update({ top_cards: top, stats }).eq('id', current.id);
+  if (!error) { lastSummary = key; current = { ...current, top_cards: top, stats }; }
 }

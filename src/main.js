@@ -19,13 +19,13 @@ import { preloadVision } from './vision.js';
 import { loadCardDb, cardDbCount, cardDbReady, searchNames, cardByName } from './carddb.js';
 import { manaColor } from './ui/dom.js';
 import { startMusic, musicOn, setMusic, setMusicTrack } from './ui/music.js';
-import { openLibrary, onLibrarySave, virtualDeckOf, savedDecks, getProgress, setProgress, libTab } from './ui/library.js';
+import { openLibrary, getLibrary, onLibrarySave, virtualDeckOf, savedDecks, getProgress, setProgress, libTab } from './ui/library.js';
 import { CAMPAIGN, CAMPAIGN_LEN, unlocked, campaignResult, gameResult } from './progress.js';
 import { homeScreen, pathScreen, playScreen, coin, LOCK_MSG, hubScreen } from './ui/home.js';
 import { shopScreen } from './ui/shop.js';
 import { PLAYMATS, setCustomPlaymat } from './ui/playmat.js';
 import { setPref } from './settings.js';
-import { accountsEnabled, initAccount, currentUser, onAccountChange, pushLibrary, rankedStart, rankedReport, rankedMatch, queueJoin, queueTake, queueLeave, refreshProfile } from './account.js';
+import { accountsEnabled, initAccount, currentUser, onAccountChange, pushLibrary, rankedStart, rankedReport, rankedMatch, queueJoin, queueTake, queueLeave, refreshProfile, publishSummary } from './account.js';
 import { openAccount, syncLibrary } from './ui/account.js';
 import { RANKED_ENABLED } from './config.js';
 import { voiceRoom } from './voice.js';
@@ -859,14 +859,17 @@ splash();
 
 // Cuentas: recuperar la sesión y guardar la biblioteca en el perfil al cambiarla.
 if (accountsEnabled()) {
-  initAccount().then((u) => { if (u) syncLibrary({ quiet: true }); });
+  initAccount().then((u) => { if (u) syncLibrary({ quiet: true }).then(() => publishSummary(getLibrary()).catch(() => {})); });
   applyPrefsToDocument();
   onPrefs(() => applyPrefsToDocument());
   let t = null;
   onLibrarySave((lib) => {
     if (!currentUser()) return;
     clearTimeout(t);
-    t = setTimeout(() => pushLibrary(lib).catch(() => toast('No se pudo guardar la biblioteca en tu perfil (¿sin conexión?). Se guardará cuando vuelvas a entrar.', 'warn')), 1500);
+    t = setTimeout(() => {
+      pushLibrary(lib).catch(() => toast('No se pudo guardar la biblioteca en tu perfil (¿sin conexión?). Se guardará cuando vuelvas a entrar.', 'warn'));
+      publishSummary(lib).catch(() => {}); // cartas más usadas y resumen, en tu perfil público
+    }, 1500);
   });
   onAccountChange(() => { if (document.querySelector('.screen.hub-home')) menu(); });
 }

@@ -1,11 +1,11 @@
 // Pantallas de cuenta: entrar, crear cuenta, perfil y clasificación.
 
 import { h, clear, toast } from './dom.js';
-import { icon } from './icons.js';
 import {
-  accountsEnabled, currentUser, signIn, signUp, signOut, resetPassword, leaderboard,
-  fetchLibrary, pushLibrary, mergeLibraries,
+  accountsEnabled, currentUser, signIn, signUp, signOut, resetPassword,
+  fetchLibrary, pushLibrary, mergeLibraries, publicProfile,
 } from '../account.js';
+import { profileView, editProfile, openPlayer } from './profile.js';
 import { getLibrary, setLibrary } from './library.js';
 
 /** Une la biblioteca del dispositivo con la del perfil y guarda el resultado en ambos. */
@@ -85,23 +85,16 @@ export function openAccount({ app, subScreen, onBack, tab = 'login' }) {
 
 function profileScreen({ app, subScreen, onBack }) {
   const u = currentUser();
-  const lib = getLibrary();
-  const board = h('div', { class: 'leaderboard' }, h('p', { class: 'muted' }, 'Cargando clasificación…'));
-  leaderboard(20).then((rows) => {
-    clear(board).append(h('div', { class: 'field-label' }, 'Clasificación'),
-      h('ol', { class: 'lb-list' }, rows.map((r) => h('li', { class: r.username === u.username ? 'me' : '' },
-        h('b', {}, r.username), h('span', {}, `${r.rating} · ${r.wins}V / ${r.losses}D`)))));
-  }).catch(() => clear(board));
-  clear(app).append(subScreen('Tu perfil', onBack, h('div', { class: 'panel setup-panel account-panel' },
-    h('div', { class: 'profile-head' }, icon('person'), h('div', {}, h('h3', {}, u.username), h('div', { class: 'muted' }, u.email))),
-    h('div', { class: 'profile-stats' },
-      h('div', {}, h('b', {}, u.rating), h('span', {}, 'Puntuación')),
-      h('div', {}, h('b', {}, u.wins), h('span', {}, 'Victorias')),
-      h('div', {}, h('b', {}, u.losses), h('span', {}, 'Derrotas')),
-      h('div', {}, h('b', {}, lib.decks.length), h('span', {}, 'Mazos'))),
+  const again = () => profileScreen({ app, subScreen, onBack });
+  const onOpen = (row) => openPlayer({ app, subScreen, onBack: again, row });
+  // el tuyo, con tu puesto en la clasificación
+  const body = h('div', { class: 'panel pf-panel' }, profileView(u, { own: true, onEdit: () => editProfile(again), onOpen }));
+  publicProfile({ id: u.id }).then((p) => clear(body).append(profileView({ ...u, ...p }, { own: true, onEdit: () => editProfile(again), onOpen }), accountBox())).catch(() => body.append(accountBox()));
+  const accountBox = () => h('div', { class: 'pf-account' },
+    h('div', { class: 'muted small' }, `Cuenta: ${u.email}`),
     h('div', { class: 'row-btns' },
       h('button', { class: 'gem small bronze', onClick: () => syncLibrary() }, 'Sincronizar biblioteca'),
       h('button', { class: 'gem small bronze', onClick: async () => { await signOut(); toast('Has cerrado sesión.'); onBack(); } }, 'Cerrar sesión')),
-    h('p', { class: 'muted small' }, 'Tus mazos y tu colección se guardan solos en tu perfil cada vez que los cambias.'),
-    board)));
+    h('p', { class: 'muted small' }, 'Tus mazos y tu colección se guardan solos en tu perfil. Tu foto, fondo, lema, cartas para presumir y tus cartas más usadas los puede ver cualquier jugador.'));
+  clear(app).append(subScreen('Tu perfil', onBack, body));
 }

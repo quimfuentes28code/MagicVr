@@ -957,7 +957,28 @@ function growRetry(res, run) {
   return best;
 }
 
+/** Distancia entre las huellas de dos entradas de la base (misma ilustración: pequeña). */
+export function entryDistance(db, a, b) {
+  let d = 0;
+  for (let w = 0, oa = a * STRIDE, ob = b * STRIDE; w < WORDS; w++) d += pop32(db.hashes[oa + w] ^ db.hashes[ob + w]);
+  return d;
+}
+// Por debajo de esto dos entradas son la misma ilustración (inglés/español: p99 = 82; ilustraciones
+// distintas de un Bosque: sólo un 5 % baja de 96). P. ej. la impresión inglesa y la
+// española, u otro marco); por encima, ilustraciones distintas de la misma carta (tierras básicas).
+export const SAME_ART = 100;
+
+function markSameArt(out, opts, db) {
+  const r = out && out.res;
+  if (r && opts.acceptedI != null && r.i != null && opts.acceptedI < db.n) r.sameArt = entryDistance(db, opts.acceptedI, r.i) < SAME_ART;
+  return out;
+}
+
 export function processFrame(rgba, w, h, opts, db = hashDb) {
+  return markSameArt(processFrame0(rgba, w, h, opts, db), opts, db);
+}
+
+function processFrame0(rgba, w, h, opts, db = hashDb) {
   const T0 = Date.now();
   let full = { g: grayFromRGBA(rgba, w, h), W: w, H: h };
   // Mesa en perspectiva: enderezamos la zona (cuadrilátero → rectángulo) antes de nada.

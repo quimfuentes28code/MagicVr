@@ -38,3 +38,18 @@ test('la huella no cambia con la luz suave (reflejos, sombras)', () => {
   // y es la misma con la misma imagen
   assert.deepEqual([...hashFromInner(g)], [...a]);
 });
+
+test('misma ilustración en inglés y español: misma carta; otra ilustración del Bosque: otra carta', { skip: !existsSync(FILE) }, async () => {
+  const { entryDistance, SAME_ART } = await import('../src/recognize.js');
+  const buf = readFileSync(FILE);
+  const db = parseCardHash(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  assert.equal(entryDistance(db, 5, 5), 0);
+  // la carta con más ilustraciones (una tierra básica): casi todas sus parejas son «otra ilustración»
+  const count = new Map();
+  for (let i = 0; i < db.n; i++) count.set(db.oracleIdx[i], (count.get(db.oracleIdx[i]) || 0) + 1);
+  const top = [...count].sort((a, b) => b[1] - a[1])[0][0];
+  const ids = []; for (let i = 0; i < db.n && ids.length < 60; i++) if (db.oracleIdx[i] === top) ids.push(i);
+  let diff = 0, pairs = 0;
+  for (let a = 0; a < ids.length; a++) for (let b = a + 1; b < ids.length; b++) { pairs++; if (entryDistance(db, ids[a], ids[b]) >= SAME_ART) diff++; }
+  assert.ok(diff / pairs > 0.8, `sólo ${diff}/${pairs} parejas se distinguen`);
+});

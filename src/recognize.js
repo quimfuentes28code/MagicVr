@@ -929,6 +929,34 @@ export function enclosedRatio(g, W, H, loc) {
  * Devuelve { res, loc, k, enclosed } — res.loc en píxeles del recorte; loc y
  * hint en píxeles de la imagen pequeña (k: de la pequeña al recorte).
  */
+/**
+ * En una carta de arte completo (tierras básicas sobre todo) la ilustración parece una
+ * carta más pequeña y el localizador a veces se queda con ella. Si la huella no encaja,
+ * se prueba también un encuadre algo mayor alrededor (como la carta entera) y se
+ * queda el mejor.
+ */
+const GROW_ABOVE = 150;
+// [escala, desplazamiento vertical (en altos de carta)]: algo mayor y un poco movido
+// [escala, desplazamiento vertical (en altos de carta), giro (rad)]
+const GROW = [[1, 0.045, 0], [1.15, 0.03, 0], [1, -0.045, 0], [1.07, 0.02, 0], [1.25, 0.04, 0], [1, 0, 0.05],
+  [1.07, -0.02, 0], [1.15, 0, 0], [1, 0, -0.05], [1.25, 0.01, 0], [0.94, 0, 0], [1.15, 0, 0.05]];
+// cada fotograma prueba sólo unos pocos encuadres de la lista (van rotando): así no se
+// frena la cámara y en pocas lecturas se han probado todos
+let growTurn = 0;
+const GROW_PER_FRAME = 3;
+function growRetry(res, run) {
+  if (!res || !res.loc || res.d <= GROW_ABOVE) return res;
+  const { cx, cy, h, ang } = res.loc;
+  let best = res;
+  for (let j = 0; j < GROW_PER_FRAME; j++) {
+    const [sc, dy, da] = GROW[(growTurn++) % GROW.length];
+    const r = run({ cx: cx - Math.sin(ang) * dy * h, cy: cy + Math.cos(ang) * dy * h, h: h * sc, ang: ang + da });
+    if (r && r.d < best.d) best = r;
+    if (best.d <= 110) break;
+  }
+  return best;
+}
+
 export function processFrame(rgba, w, h, opts, db = hashDb) {
   const T0 = Date.now();
   let full = { g: grayFromRGBA(rgba, w, h), W: w, H: h };
@@ -957,7 +985,7 @@ export function processFrame(rgba, w, h, opts, db = hashDb) {
     if (!list.length) return { res: null, loc: null, k: 1, enclosed: 0, hq: null, found: null, times: [T1 - T0, 0, 0] };
     const toFull = (f) => ({ cx: (f.cx + 0.5) * kk, cy: (f.cy + 0.5) * kk, h: f.h * kk, ang: f.ang, score: f.score });
     const locs = list.slice(0, opts.findN || 2).map(toFull);
-    const res = identifyQuick(full, locs, db, { flip: !!opts.flip });
+    const res = growRetry(identifyQuick(full, locs, db, { flip: !!opts.flip }), (l) => identifyQuick(full, [l], db, { exact: true }));
     if (res) {
       res.image = db.image(res.i);
       res.back = db.back(res.i);
@@ -1014,7 +1042,10 @@ export function processFrame(rgba, w, h, opts, db = hashDb) {
   const alts = (loc.alts || []).map(toFull);
   // sin recuadro la carta puede estar del revés: también se prueba girada 180°
   if (opts.find) alts.unshift({ ...toFull(loc), ang: loc.ang + Math.PI });
-  const res = identify(full, { ...toFull(loc), alts }, db, { altFrom: opts.find ? 0 : (opts.altFrom || 0), altCount: opts.find ? 3 : (opts.altCount ?? 99) });
+  const res = growRetry(
+    identify(full, { ...toFull(loc), alts }, db, { altFrom: opts.find ? 0 : (opts.altFrom || 0), altCount: opts.find ? 3 : (opts.altCount ?? 99) }),
+    (l) => identifyQuick(full, [l], db, { exact: true }),
+  );
   let enclosed = 0;
   if (res) {
     res.image = db.image(res.i);

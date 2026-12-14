@@ -421,7 +421,13 @@ function scoreCommanders(pool, legends, style = 'midrange') {
     const need = P.size - P.lands - 1;
     const vals = scored.slice(0, need).map((e) => e.v);
     const v = vals.reduce((a, b) => a + b, 0) - Math.max(0, need - vals.length) * 3 + baseScore(L.card, style, 'commander') * 2 + Object.keys(themes).length;
-    out.push({ L, v, ident, fit: cands.length, need, syn, themes: Object.keys(themes).filter((t) => cls.tags.has(t)), tribe: tribe && cls.refs.includes(tribe) ? tribe : null, best: scored.slice(0, 3).map((e) => e.x.card) });
+    // combos conocidos (Commander Spellbook) con tus cartas: los que usan al comandante y el total en sus colores
+    const ids = new Set(cands.map((x) => x.card.id).concat(L.card.id));
+    const combos = combosAmong(ids, 'commander');
+    const withCmd = combos.filter((c) => c.cards.includes(L.card.id));
+    const nameById = new Map(cands.map((x) => [x.card.id, x.card.name]).concat([[L.card.id, L.card.name]]));
+    const comboNames = (c) => c.cards.map((id) => nameById.get(id) || '?').join(' + ') + (c.result && c.result.length ? ` → ${c.result[0]}` : '');
+    out.push({ L, v: v + withCmd.length * 4 + Math.min(combos.length, 10), combos: combos.length, cmdCombos: withCmd.slice(0, 3).map(comboNames), otherCombos: combos.filter((c) => !withCmd.includes(c)).slice(0, 3).map(comboNames), ident, fit: cands.length, need, syn, themes: Object.keys(themes).filter((t) => cls.tags.has(t)), tribe: tribe && cls.refs.includes(tribe) ? tribe : null, best: scored.slice(0, 3).map((e) => e.x.card) });
   }
   return out.sort((a, b) => b.v - a.v);
 }

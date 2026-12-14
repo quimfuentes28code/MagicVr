@@ -194,7 +194,7 @@ export function openChat() {
     try { res = res || chatTurn(text, chat.mem, myPool()); } catch (e) { console.error(e); res = { lines: ['Algo ha fallado al montar el mazo. Prueba a pedírmelo de otra forma.'] }; }
     Object.assign(wait, res, { wait: false, q: text });
     // lo que el asistente no entiende se lo pregunta a la IA (con tu colección)
-    if (res.askAi && reviewEnabled() && navigator.onLine !== false) return askAi(text, wait, res.candidates);
+    if (res.askAi && reviewEnabled() && navigator.onLine !== false) return askAi(text, wait, res.candidates, res.candidateNames);
     if (res.steps && res.deck) { paint(); setTimeout(() => stepMode(res.deck, optsOf(res.deck), () => openChat(), chat.mem.seed), 700); return; }
     if (res.save && res.deck) {
       const deck = saveAuto(res.deck, chatDeckName(res.deck), false, true);
@@ -205,16 +205,16 @@ export function openChat() {
     paint();
   };
   // pregunta libre a la IA sobre tu colección
-  const askAi = async (question, msg, candidates = msg.candidates || []) => {
+  const askAi = async (question, msg, candidates = msg.candidates || [], candidateNames = msg.candidateNames || []) => {
     const local = { lines: msg.lines, cards: msg.cards, chips: msg.chips };
-    Object.assign(msg, { wait: true, askAi: false, chips: null, cards: null, sources: null, candidates,
-      lines: ['🧠 La IA está buscando en internet y estudiando tu colección… (puede tardar hasta un minuto)'] });
+    Object.assign(msg, { wait: true, askAi: false, chips: null, cards: null, sources: null, candidates, candidateNames,
+      lines: ['🧠 La IA está consultando datos de la comunidad y estudiando tu colección… (puede tardar hasta un minuto)'] });
     paint();
     try {
       const lib = L.reload();
       const decks = (lib.decks || []).slice(0, 12).map((d) => `${d.name} (${d.format === 'commander' ? 'Commander' : 'Duelo'}, ${Object.values(d.cards || {}).reduce((a, c) => a + (c.n || 0), 0)} cartas)`);
       const history = chat.log.filter((m) => m !== msg && !m.wait).slice(-6).map((m) => `${m.who === 'me' ? 'Jugador' : 'Asistente'}: ${(m.lines || []).join(' ').slice(0, 300)}`);
-      const a = await aiAsk(question, myPool(), { decks, history, candidates });
+      const a = await aiAsk(question, myPool(), { decks, history, candidates, candidateNames });
       const parts = a.text.split('\n').map((l) => l.trim()).filter(Boolean);
       Object.assign(msg, { wait: false, lines: ['🧠 ' + parts[0], ...parts.slice(1)],
         sources: a.sources, web: a.web,

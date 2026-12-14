@@ -301,13 +301,16 @@ function answerQuestion(r, pool, mem) {
       if (x.tribe) r.push(`potencia a tus ${TRIBE_ES[x.tribe] || x.tribe}`);
       if (x.themes.length) r.push(`tu colección tiene muchas cartas de ${x.themes.slice(0, 2).map((t) => THEME_ES[t] || t).join(' y ')}, justo lo que él aprovecha`);
       if (x.syn >= 3) r.push(`${x.syn} cartas tuyas combinan directamente con su habilidad`);
+      if (x.cmdCombos.length) r.push(`tienes combo con él: ${x.cmdCombos[0]}`);
+      else if (x.combos) r.push(`${x.combos} combo${x.combos > 1 ? 's' : ''} conocido${x.combos > 1 ? 's' : ''} con tus cartas en sus colores`);
       if (x.best.length) r.push(`las mejores piezas que tendría: ${x.best.map(nameOf).join(', ')}`);
       return r.join('; ') + '.';
     };
     // datos para la IA (que además consulta internet antes de recomendar)
-    const candidates = all.slice(0, 12).map((x) => `${x.L.card.name}${x.L.card.printedName && x.L.card.printedName !== x.L.card.name ? ` («${x.L.card.printedName}»)` : ''} — colores ${x.ident.join('') || 'incoloro'}; ${x.fit} cartas suyas caben; ${x.syn} combinan con su habilidad${x.themes.length ? '; temas: ' + x.themes.join(', ') : ''}${x.best.length ? '; mejores piezas: ' + x.best.map((c) => c.name).join(', ') : ''}`);
+    const candidates = all.slice(0, 12).map((x) => `${x.L.card.name}${x.L.card.printedName && x.L.card.printedName !== x.L.card.name ? ` («${x.L.card.printedName}»)` : ''} — colores ${x.ident.join('') || 'incoloro'}; ${x.fit} cartas suyas caben; ${x.syn} combinan con su habilidad${x.themes.length ? '; temas: ' + x.themes.join(', ') : ''}${x.best.length ? '; mejores piezas: ' + x.best.map((c) => c.name).join(', ') : ''}; combos conocidos con sus cartas en estos colores: ${x.combos}${x.cmdCombos.length ? ' (con el propio comandante: ' + x.cmdCombos.join(' | ') + ')' : ''}${x.otherCombos.length ? ' (otros: ' + x.otherCombos.join(' | ') + ')' : ''}`);
+    const candidateNames = all.slice(0, 12).map((x) => x.L.card.name);
     return {
-      askAi: true, keepLocal: true, candidates,
+      askAi: true, keepLocal: true, candidates, candidateNames,
       lines: [`De tus ${all.length} posibles comandantes, te recomiendo ${nameOf(top[0].L.card)}. He comparado el mazo que saldría con cada uno usando tus cartas:`,
         ...top.map((x, i) => `${i + 1}. ${nameOf(x.L.card)}: ${why(x)}`),
         'Dime «Commander con … de comandante» y te lo monto.'],

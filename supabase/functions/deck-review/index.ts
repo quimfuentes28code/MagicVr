@@ -55,7 +55,7 @@ async function ask(messages: unknown[], maxTokens = 1800, think = 'low') {
     if (left < 12000) break;
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), Math.min(60000, left));
+      const timer = setTimeout(() => ctrl.abort(), Math.min(75000, left));
       const r = await fetch(p.url, {
         method: 'POST',
         signal: ctrl.signal,

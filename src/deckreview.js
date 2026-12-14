@@ -149,7 +149,31 @@ export async function reviewDeck(input, pool) {
  * Pregunta libre a la IA sobre tu colección (lo que el asistente normal no entiende).
  * Se le pasan las cartas más relevantes: legendarias primero (comandantes), luego las mejores.
  */
-export async function aiAsk(question, pool, { decks = [], history = [], candidates = [] } = {}) {
+/** Popularidad en EDHREC (puesto entre todas las cartas) de cada nombre, vía Scryfall. */
+async function edhrecRanks(names) {
+  const out = new Map();
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 8000);
+    const r = await fetch('https://api.scryfall.com/cards/collection', {
+      method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifiers: names.slice(0, 75).map((name) => ({ name })) }),
+    }).finally(() => clearTimeout(t));
+    const j = await r.json();
+    for (const c of j.data || []) if (c.edhrec_rank) out.set(c.name, c.edhrec_rank);
+  } catch { /* sin datos de popularidad: no pasa nada */ }
+  return out;
+}
+
+export async function aiAsk(question, pool, { decks = [], history = [], candidates = [], candidateNames = [] } = {}) {
+  // datos de la comunidad: popularidad de cada comandante en EDHREC
+  if (candidateNames.length) {
+    const ranks = await edhrecRanks(candidateNames);
+    candidates = candidates.map((line, i) => {
+      const rk = ranks.get(candidateNames[i]);
+      return rk ? `${line}; popularidad en EDHREC: puesto ${rk} entre todas las cartas (cuanto más bajo, más jugada)` : line;
+    });
+  }
   const ranked = pool.filter((x) => !x.card.isBasicLand && !/\bBasic\b/.test(x.card.typeLine || ''))
     .map((x) => ({ x, s: (x.card.isLegendary && x.card.isCreature ? 100 : 0) + baseScore(x.card, 'midrange', 'commander') }))
     .sort((a, b) => b.s - a.s).slice(0, ASK.maxPool).map(({ x }) => x);

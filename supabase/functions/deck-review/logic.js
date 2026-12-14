@@ -250,7 +250,7 @@ export function buildAskMessages(req) {
     '- Básate en las cartas de la lista «SU COLECCIÓN» (son las que tiene). Si recomiendas algo, explica por qué: sinergias, combos, plan de juego, puntos fuertes y débiles.',
     '- Si la respuesta necesita cartas que no tiene, dilo claramente y sepáralas de las suyas.',
     '- No inventes textos de cartas: usa los de la lista. Si no sabes algo, dilo.',
-    '- Sé directo: como mucho unos 8-12 párrafos cortos o puntos.',
+    '- Sé directo: como mucho unos 8-12 párrafos cortos o puntos. Texto normal, sin Markdown (nada de ** ni #); para listas usa «• ».',
     '- Responde SOLO con un objeto JSON: {"respuesta":"texto (puedes usar saltos de línea y viñetas con •)","cartas":["nombres exactos de la lista que menciones, como mucho 8"]}',
   ].join('\n');
   const user = [
@@ -267,7 +267,8 @@ export function buildAskMessages(req) {
 /** Respuesta limpia: texto recortado y sólo nombres de cartas de la lista. */
 export function sanitizeAnswer(r, pool) {
   if (!r || typeof r !== 'object') return null;
-  const text = String(r.respuesta || r.answer || '').trim();
+  // sin formato Markdown (la app muestra texto normal): **negrita**, *cursiva*, # títulos
+  const text = String(r.respuesta || r.answer || '').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s.,;:)!?]|$)/g, '$1$2').replace(/^#{1,6}\s*/gm, '').replace(/^\s*[-*]\s+/gm, '• ').trim();
   if (!text) return null;
   const names = new Map(pool.map((l) => { const n = String(l).split(/\s*(?:\(«|\[|\|)/)[0].trim(); return [normName(n), n]; }));
   const cards = (Array.isArray(r.cartas) ? r.cartas : []).map((n) => names.get(normName(n))).filter(Boolean).slice(0, 8);

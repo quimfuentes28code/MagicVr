@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isInternal, cleanBody } from '../.github/scripts/discord-update.mjs';
+import { isInternal, cleanBody, pickBackfill } from '../.github/scripts/discord-update.mjs';
 
 test('las actualizaciones internas no se anuncian', () => {
   assert.equal(isInternal({ title: 'Supabase: --yes al guardar claves' }), true);
@@ -12,4 +12,13 @@ test('las actualizaciones internas no se anuncian', () => {
 
 test('la marca no aparece en el mensaje', () => {
   assert.equal(cleanBody('Hola\n<!-- discord: no -->'), 'Hola');
+});
+
+test('el botón manual publica todas o un tramo, en orden y sin las internas', () => {
+  const prs = [1, 2, 3, 4, 5].map(n => ({ number: n, title: n === 3 ? 'Interno: algo' : `Cambio ${n}` }));
+  const nums = (l) => l.map(p => p.number);
+  assert.deepEqual(nums(pickBackfill(prs, { backfill: 'todas' })), [1, 2, 4, 5]);
+  assert.deepEqual(nums(pickBackfill(prs, { backfill: 'Todas', hasta: '4' })), [1, 2, 4]);
+  assert.deepEqual(nums(pickBackfill(prs, { backfill: 'todas', desde: '2', hasta: '4' })), [2, 4]);
+  assert.deepEqual(nums(pickBackfill(prs, { backfill: '2' })), [4, 5]);
 });

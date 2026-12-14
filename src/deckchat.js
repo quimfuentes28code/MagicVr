@@ -201,6 +201,7 @@ const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** Nombre para el mazo («Azorius competitivo», «Commander de Ezuri»). */
 export function chatDeckName(d) {
+  if (d.aiName) return d.aiName.slice(0, 40);
   if (d.commander) return `Commander de ${nameOf(d.commander.card).split(',')[0]}`;
   const g = guildOf(d.colors);
   const base = d.colors.length === 1 ? `Mono ${COLOR_ES[d.colors[0]]}` : g ? cap(g) : cap(colorsText(d.colors));

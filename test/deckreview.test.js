@@ -59,3 +59,27 @@ test('límites diarios y proveedores gratuitos en orden', () => {
   assert.deepEqual(p.map((x) => x.name), ['Groq', 'OpenRouter']);
   assert.equal(p[1].model, 'openrouter/free');
 });
+
+import { cleanBuildRequest, buildBuildMessages, sanitizeBuild } from '../supabase/functions/deck-review/logic.js';
+const bpool = Array.from({ length: 30 }, (_, i) => ({ name: `Card ${i}`, n: 4, cost: '{1}{R}', type: 'Creature', text: 'Haste' }));
+
+test('crear mazo: valida la petición y limita copias en Commander', () => {
+  assert.equal(cleanBuildRequest({ pool: [] }).ok, false);
+  const c = cleanBuildRequest({ mode: 'build', format: 'commander', pool: bpool, spells: 62, colors: ['R', 'X'], prompt: 'agresivo' });
+  assert.ok(c.ok);
+  assert.ok(c.req.pool.every((p) => p.n === 1));
+  assert.deepEqual(c.req.colors, ['R']);
+  const msgs = buildBuildMessages(c.req);
+  assert.match(msgs[0].content, /EXACTAMENTE 62/);
+  assert.match(msgs[1].content, /Card 3 \[máx 1\]/);
+});
+
+test('crear mazo: sólo cartas de la lista, sin pasarse de copias ni del total', () => {
+  const pool = bpool.slice(0, 5).map((p) => ({ ...p, n: 2 }));
+  const b = sanitizeBuild({ nombre: 'Furia', plan: 'Atacar', cartas: [
+    { nombre: 'Card 0', n: 4, motivo: 'a' }, { nombre: 'Black Lotus', n: 1 }, { nombre: 'card 1', n: 2 }, { nombre: 'Card 2', n: 2 }, { nombre: 'Card 3', n: 2 },
+  ], combos: [{ cartas: ['Card 0', 'Card 1'], explicacion: 'juntas' }, { cartas: ['Black Lotus', 'Card 0'], explicacion: 'x' }] }, pool, 5);
+  assert.deepEqual(b.cards.map((c) => [c.name, c.n]), [['Card 0', 2], ['Card 1', 2], ['Card 2', 1]]);
+  assert.equal(b.combos.length, 1);
+  assert.equal(sanitizeBuild({ cartas: [{ nombre: 'Nada' }] }, pool, 5), null);
+});

@@ -6,9 +6,9 @@
 
 import { SUPABASE_URL, SUPABASE_KEY, DECK_REVIEW_ENABLED } from './config.js';
 import { accessToken } from './account.js';
-import { baseScore, playable } from './deckbuilder.js';
+import { baseScore, playable, combosAmong, deckStats } from './deckbuilder.js';
 import { synergyTracker } from './synergy.js';
-import { sanitizeReview, LIMITS } from '../supabase/functions/deck-review/logic.js';
+import { sanitizeReview, sanitizeBuild, LIMITS, BUILD } from '../supabase/functions/deck-review/logic.js';
 
 const ENDPOINT = `${SUPABASE_URL}/functions/v1/deck-review`;
 export const reviewEnabled = () => !!(DECK_REVIEW_ENABLED && SUPABASE_URL && SUPABASE_KEY);
@@ -36,6 +36,80 @@ export function reviewPool(pool, { format, colors, list, commander }) {
     .sort((a, b) => b.s - a.s)
     .slice(0, LIMITS.maxPoolLines)
     .map(({ x }) => x);
+}
+
+async function callAi(body) {
+  const headers = { 'Content-Type': 'application/json', apikey: SUPABASE_KEY };
+  const token = await accessToken().catch(() => null);
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 100000);
+  try {
+    const r = await fetch(ENDPOINT, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || 'No se pudo conectar con la IA.');
+    return j;
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('La IA está tardando demasiado. Prueba otra vez en un rato.');
+    if (e instanceof TypeError) throw new Error('Sin conexión: la IA necesita internet. El asistente normal sí funciona sin conexión.');
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+
+/**
+ * Que la IA monte el mazo. Parte del mazo que ha hecho el asistente (colores, formato,
+ * comandante, tierras) y le pasa a la IA tus cartas que encajan y los combos que hay
+ * entre ellas. Ella elige las cartas que no son tierra; si se queda corta, se rellena
+ * con las del asistente. Devuelve un mazo con la misma forma que buildDeck().
+ */
+export async function aiBuildDeck(d, pool, prompt = '') {
+  const format = d.format;
+  const maxCopies = format === 'commander' ? 1 : 4;
+  const spellsN = d.spells.reduce((a, s) => a + s.n, 0);
+  const landsN = d.lands.reduce((a, l) => a + l.n, 0) + d.basics.reduce((a, b) => a + b.n, 0);
+  const cmdId = d.commander ? d.commander.card.id : null;
+  // las del asistente van seguro; luego el resto de tu colección que encaja, de mejor a peor
+  const ranked = reviewPool(pool, { format, colors: d.colors, list: d.spells.map((s) => ({ card: s.card, n: s.n })), commander: d.commander ? d.commander.card : null });
+  const mine = d.spells.map((s) => pool.find((x) => x.card.id === s.card.id)).filter(Boolean);
+  const cands = [...new Map([...mine, ...ranked].filter((x) => x.card.id !== cmdId).map((x) => [x.card.id, x])).values()].slice(0, BUILD.maxPool);
+  const ids = new Set(cands.map((x) => x.card.id));
+  if (cmdId) ids.add(cmdId);
+  const nameOf = new Map([...cands.map((x) => [x.card.id, x.card.name]), ...(cmdId ? [[cmdId, d.commander.card.name]] : [])]);
+  const combos = combosAmong(ids, format).slice(0, BUILD.maxCombos)
+    .map((c) => `${c.cards.map((id) => nameOf.get(id)).join(' + ')}${c.result && c.result.length ? ' → ' + c.result.slice(0, 2).join(', ') : ''}`);
+  const poolLines = cands.map((x) => line(x.card, Math.min(x.owned, maxCopies)));
+  const j = await callAi({
+    mode: 'build', format, colors: d.colors, commander: d.commander ? d.commander.card.name : null,
+    prompt: String(prompt || '').slice(0, 300), style: d.style, spells: spellsN, lands: landsN, pool: poolLines, combos,
+  });
+  // otra comprobación aquí: sólo tus cartas y las copias que tienes
+  const b = sanitizeBuild({ nombre: j.build.name, plan: j.build.plan, consejos: j.build.tips,
+    cartas: (j.build.cards || []).map((c) => ({ nombre: c.name, n: c.n, motivo: c.why })),
+    combos: (j.build.combos || []).map((c) => ({ cartas: c.cards, explicacion: c.why })) }, poolLines, spellsN);
+  if (!b) throw new Error('La IA no ha dado un mazo válido. Prueba otra vez.');
+  const byName = new Map(cands.map((x) => [x.card.name, x.card]));
+  const spells = b.cards.map((c) => ({ card: byName.get(c.name), n: c.n, reason: c.why || 'Elegida por la IA' })).filter((s) => s.card);
+  let total = spells.reduce((a, s) => a + s.n, 0);
+  for (const s of d.spells) { // si la IA se queda corta, completa con las del asistente
+    if (total >= spellsN) break;
+    if (spells.some((x) => x.card.id === s.card.id)) continue;
+    const n = Math.min(s.n, spellsN - total);
+    spells.push({ card: s.card, n, reason: s.reason });
+    total += n;
+  }
+  spells.sort((a, c) => (a.card.cmc || 0) - (c.card.cmc || 0) || a.card.name.localeCompare(c.card.name));
+  const inDeck = new Set([...spells.map((s) => s.card.id), ...(cmdId ? [cmdId] : [])]);
+  const known = combosAmong(inDeck, format).map((c) => ({ cards: c.cards.map((id) => nameOf.get(id)), result: c.result || [], steps: c.steps || '' }));
+  const aiCombos = b.combos.filter((c) => !known.some((k) => c.cards.every((n) => k.cards.includes(n)))).map((c) => ({ cards: c.cards.map((n) => byName.get(n)?.printedName || n), result: [c.why], steps: '' }));
+  return {
+    deck: {
+      ...d, spells, ai: true, aiName: b.name, aiPlan: b.plan, aiTips: b.tips, provider: j.provider,
+      combos: [...known, ...aiCombos],
+      stats: deckStats(spells.map((s) => ({ card: s.card, n: s.n }))),
+      total: (d.commander ? 1 : 0) + total + landsN,
+    },
+    provider: j.provider,
+  };
 }
 
 /** Pide la revisión. input: { format, colors, commander (carta o null), list: [{ card, n }], lands }. */

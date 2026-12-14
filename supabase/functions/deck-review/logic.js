@@ -6,8 +6,8 @@
 // se descarta (aquí y otra vez en la app).
 
 export const LIMITS = {
-  perIpPerDay: 8, // revisiones al día por IP
-  perUserPerDay: 8, // y por usuario con cuenta
+  perIpPerDay: 15, // revisiones o mazos con IA al día por IP
+  perUserPerDay: 15, // y por usuario con cuenta
   globalPerDay: 900, // red de seguridad para no agotar la capa gratuita de las IA
   maxDeckLines: 110,
   maxPoolLines: 350,
@@ -121,7 +121,7 @@ export function sanitizeReview(r, deckNames, poolNames) {
 /** ¿Se puede hacer otra revisión? */
 export function rateDecision({ byIp = 0, byUser = 0, total = 0 }) {
   if (total >= LIMITS.globalPerDay) return { ok: false, reason: 'Hoy ya se han hecho muchas revisiones con IA. Prueba mañana.' };
-  if (byIp >= LIMITS.perIpPerDay || byUser >= LIMITS.perUserPerDay) return { ok: false, reason: `Puedes pedir ${LIMITS.perIpPerDay} revisiones al día. Prueba mañana.` };
+  if (byIp >= LIMITS.perIpPerDay || byUser >= LIMITS.perUserPerDay) return { ok: false, reason: `Puedes usar la IA ${LIMITS.perIpPerDay} veces al día. Prueba mañana.` };
   return { ok: true };
 }
 
@@ -135,4 +135,93 @@ export function providersFrom(env) {
   if (env('GEMINI_API_KEY')) list.push({ name: 'Gemini', url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', key: env('GEMINI_API_KEY'), model: env('GEMINI_MODEL') || 'gemini-flash-latest' });
   if (env('OPENROUTER_API_KEY')) list.push({ name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', key: env('OPENROUTER_API_KEY'), model: env('OPENROUTER_MODEL') || 'openrouter/free' });
   return list;
+}
+
+// ------------------------------------------------------------------ crear el mazo con IA
+// La app manda lo que pide el jugador, las cartas de su colección que encajan (con
+// cuántas copias puede usar de cada una) y los combos que hay entre ellas. La IA
+// elige las cartas que no son tierra; las tierras las pone la app.
+
+export const BUILD = { maxPool: 420, maxCombos: 40, maxPrompt: 300, maxCards: 99 };
+
+/** Valida y recorta la petición de crear un mazo. */
+export function cleanBuildRequest(body) {
+  if (!body || typeof body !== 'object') return { ok: false, error: 'Petición vacía.' };
+  const format = body.format === 'commander' ? 'commander' : '1v1';
+  const maxCopies = format === 'commander' ? 1 : 4;
+  const pool = (Array.isArray(body.pool) ? body.pool : []).slice(0, BUILD.maxPool)
+    .filter((c) => c && typeof c.name === 'string' && c.name.trim())
+    .map((c) => ({ name: clip(c.name, 80), es: c.es ? clip(c.es, 80) : undefined, n: Math.max(1, Math.min(maxCopies, Number(c.n) || 1)), cost: clip(c.cost, 30), type: clip(c.type, 70), text: clip(c.text, LIMITS.maxLine) }));
+  const spells = Math.max(5, Math.min(BUILD.maxCards, Math.round(Number(body.spells) || 0)));
+  if (pool.length < 5) return { ok: false, error: 'Tienes muy pocas cartas de esos colores para montar un mazo.' };
+  const colors = (Array.isArray(body.colors) ? body.colors : []).filter((c) => 'WUBRG'.includes(c)).slice(0, 5);
+  const combos = (Array.isArray(body.combos) ? body.combos : []).filter((x) => typeof x === 'string').slice(0, BUILD.maxCombos).map((x) => clip(x, 200));
+  return { ok: true, req: { format, colors, commander: body.commander ? clip(body.commander, 80) : null, prompt: clip(body.prompt, BUILD.maxPrompt), style: clip(body.style, 20), spells, lands: Math.max(0, Math.min(60, Number(body.lands) || 0)), pool, combos } };
+}
+
+/** Mensajes para que la IA monte el mazo. */
+export function buildBuildMessages(req) {
+  const system = [
+    'Eres un constructor de mazos experto de Magic: The Gathering, de nivel competitivo. Montas el mejor mazo posible con las cartas que el jugador TIENE, y lo explicas en español de España, claro y breve.',
+    'Cómo construyes:',
+    '- Primero decide un plan de victoria claro y elige las cartas que lo ejecutan; prioriza los combos y las sinergias reales entre cartas de la lista.',
+    '- Equilibra el mazo: curva de maná sensata, suficiente eliminación/interacción, robo o ventaja de cartas, y en Commander aceleración de maná.',
+    '- Respeta lo que pide el jugador (colores, estilo, temas, «más X», «sin Y»).',
+    'Reglas estrictas:',
+    '- Solo puedes usar cartas de la lista «CARTAS DISPONIBLES». Nunca otras.',
+    '- Escribe cada nombre EXACTAMENTE como aparece en la lista (el nombre en inglés, antes del primer «|»).',
+    '- El número entre corchetes [máx N] es el máximo de copias de esa carta que puedes poner.',
+    `- Elige EXACTAMENTE ${req.spells} cartas en total (sumando copias). No pongas tierras: las pone la app.`,
+    '- Responde SOLO con un objeto JSON, sin texto antes ni después, con esta forma:',
+    '{"nombre":"nombre corto y épico para el mazo","plan":"en 1-2 frases, cómo gana","cartas":[{"nombre":"Nombre","n":1,"motivo":"por qué entra, muy breve"}],"combos":[{"cartas":["A","B"],"explicacion":"qué hacen juntas"}],"consejos":["cómo jugarlo"]}',
+  ].join('\n');
+  const fmt = req.format === 'commander' ? 'Commander (100 cartas, 1 copia de cada, 40 vidas, multijugador)' : 'Duelo 1 contra 1 (60 cartas, hasta 4 copias, 20 vidas)';
+  const user = [
+    `PETICIÓN DEL JUGADOR: ${req.prompt || '(ninguna en concreto: el mejor mazo posible)'}`,
+    `FORMATO: ${fmt}`,
+    `COLORES: ${req.colors.map((c) => COLOR_ES[c]).join(', ') || 'incoloro'}`,
+    req.commander ? `COMANDANTE (ya incluido, no lo cuentes): ${req.commander}` : null,
+    req.style ? `ESTILO: ${req.style}` : null,
+    `CARTAS QUE NO SON TIERRA A ELEGIR: ${req.spells} · TIERRAS (las pone la app): ${req.lands}`,
+    '',
+    req.combos.length ? 'COMBOS CONOCIDOS ENTRE CARTAS DISPONIBLES:' : null,
+    ...req.combos.map((c) => '- ' + c),
+    req.combos.length ? '' : null,
+    'CARTAS DISPONIBLES (nombre [máx copias] | coste | tipo | texto):',
+    ...req.pool.map((c) => `${c.name} [máx ${c.n}]${c.es && c.es !== c.name ? ` («${c.es}»)` : ''} | ${c.cost || '—'} | ${c.type} | ${c.text}`),
+  ].filter((x) => x != null).join('\n');
+  return [{ role: 'system', content: system }, { role: 'user', content: user }];
+}
+
+/** Deja sólo cartas de la lista, con las copias permitidas y sin pasarse del total. */
+export function sanitizeBuild(r, pool, spells) {
+  if (!r || typeof r !== 'object') return null;
+  const byName = new Map(pool.map((c) => [normName(c.name), c]));
+  const find = (name) => {
+    const k = normName(name);
+    if (byName.has(k)) return byName.get(k);
+    for (const [kk, v] of byName) if (k.startsWith(kk + ' ') || kk.startsWith(k + ' ')) return v;
+    return null;
+  };
+  const used = new Map();
+  const cards = [];
+  let total = 0;
+  for (const x of Array.isArray(r.cartas) ? r.cartas : []) {
+    if (!x || total >= spells) continue;
+    const c = find(x.nombre);
+    if (!c) continue;
+    const room = c.n - (used.get(c.name) || 0);
+    const n = Math.max(0, Math.min(room, Math.round(Number(x.n) || 1), spells - total));
+    if (!n) continue;
+    used.set(c.name, (used.get(c.name) || 0) + n);
+    const prev = cards.find((y) => y.name === c.name);
+    if (prev) prev.n += n; else cards.push({ name: c.name, n, why: clip(x.motivo, 200) });
+    total += n;
+  }
+  if (!cards.length) return null;
+  const strs = (a, n = 6, len = 220) => (Array.isArray(a) ? a : []).filter((s) => typeof s === 'string' && s.trim()).slice(0, n).map((s) => clip(s, len));
+  const combos = (Array.isArray(r.combos) ? r.combos : []).slice(0, 6)
+    .map((s) => ({ cards: (Array.isArray(s && s.cartas) ? s.cartas : []).map((n) => find(n)?.name).filter(Boolean).slice(0, 4), why: clip(s && s.explicacion, 240) }))
+    .filter((s) => s.cards.length >= 2 && s.why);
+  return { name: clip(r.nombre, 60), plan: clip(r.plan, 400), cards, combos, tips: strs(r.consejos, 5) };
 }

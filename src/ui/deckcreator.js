@@ -17,7 +17,7 @@ import { chatTurn, newChat, chatDeckName, SUGGESTIONS } from '../deckchat.js';
 import { loadCombos } from '../combos.js';
 import { freePool } from '../decklist.js';
 import { pref, setPref } from '../settings.js';
-import { reviewDeck, reviewEnabled } from '../deckreview.js';
+import { reviewDeck, reviewEnabled, aiBuildDeck } from '../deckreview.js';
 
 const COLOR_ES = { W: 'blanco', U: 'azul', B: 'negro', R: 'rojo', G: 'verde' };
 const COLOR_NAME = { W: 'Blanco', U: 'Azul', B: 'Negro', R: 'Rojo', G: 'Verde' };
@@ -202,6 +202,26 @@ export function openChat() {
     }
     paint();
   };
+  // la IA monta el mazo con lo que has pedido en la conversación
+  const aiBuild = async (base) => {
+    const asked = chat.log.filter((m) => m.who === 'me').slice(-3).map((m) => m.lines[0]).join(' · ');
+    const wait = { who: 'bot', lines: ['La IA está montando el mazo con tus cartas… (puede tardar hasta un minuto)'], wait: true };
+    chat.log.push(wait);
+    paint();
+    try {
+      const { deck } = await aiBuildDeck(base, myPool(), asked);
+      chat.mem.deck = deck;
+      Object.assign(wait, { wait: false, deck, lines: [
+        `🧠 «${deck.aiName || chatDeckName(deck)}», montado por la IA con cartas de tu colección.`,
+        deck.aiPlan ? 'Plan: ' + deck.aiPlan : null,
+        ...(deck.combos || []).slice(0, 3).map((c) => `🔗 ${c.cards.join(' + ')}${c.result && c.result.length ? ' → ' + c.result[0] : ''}`),
+        ...(deck.aiTips || []).slice(0, 2).map((t) => '• ' + t),
+      ].filter(Boolean), chips: ['Carta a carta', 'Guárdalo'] });
+    } catch (e) {
+      Object.assign(wait, { wait: false, lines: ['⚠ ' + (e.message || 'La IA no ha podido montar el mazo.'), 'El mazo del asistente sigue ahí arriba: puedes guardarlo igual.'] });
+    }
+    paint();
+  };
   const fullView = (m) => {
     const o = optsOf(m.deck);
     autoResult(o, m.deck, myPool(), chat.mem.seed, () => openChat());
@@ -213,7 +233,8 @@ export function openChat() {
       h('span', { class: 'lib-count' + (m.deck.total === m.deck.target ? ' ok' : '') }, `${m.deck.total}/${m.deck.target}`),
       h('button', { class: 'act small primary', onClick: () => fullView(m) }, '📜 Ver mazo completo'),
       h('button', { class: 'act small primary', onClick: () => stepMode(m.deck, optsOf(m.deck), () => openChat(), chat.mem.seed) }, '🃏 Carta a carta'),
-      i === chat.log.length - 1 || m.deck === chat.mem.deck ? h('button', { class: 'act small', onClick: () => send('Guárdalo') }, '💾 Guardar') : null) : null,
+      i === chat.log.length - 1 || m.deck === chat.mem.deck ? h('button', { class: 'act small', onClick: () => send('Guárdalo') }, '💾 Guardar') : null,
+      reviewEnabled() && !m.deck.ai && m.deck === chat.mem.deck ? h('button', { class: 'act small primary dc-aibtn', onClick: () => aiBuild(m.deck) }, '🧠 Que la IA lo monte') : null) : null,
     m.savedId ? h('div', { class: 'dc-msgdeck' }, h('button', { class: 'act small primary', onClick: () => L.deckScreen(m.savedId) }, '📖 Abrir el mazo'), h('button', { class: 'act small', onClick: () => openBuilder(m.savedId) }, '🛠 Ajustarlo a mano')) : null,
     m.cards && m.cards.length ? h('div', { class: 'dc-list dc-msgcards' }, m.cards.map((x) => cardRow(x.card, x.n, x.note))) : null);
   const paint = () => {
@@ -408,6 +429,7 @@ function runAuto(o, seed = 0, onBack = null) {
 
 /** Nombre del mazo a partir de sus colores y estilo (p. ej. «Rojo-verde agresivo»). */
 function deckTitle(d) {
+  if (d.aiName) return d.aiName.slice(0, 40);
   const cols = d.colors.map((c) => COLOR_ES[c]);
   const base = d.commander ? nameOf(d.commander.card).split(',')[0] : cols.length ? cols[0].charAt(0).toUpperCase() + cols[0].slice(1) + (cols.length > 1 ? '-' + cols.slice(1).join('-') : '') : 'Incoloro';
   return d.commander ? `Commander de ${base}` : `${base} ${STYLE_ADJ[d.style] || ''}`.trim();
@@ -467,6 +489,9 @@ function autoResult(o, d, pool, seed, onBack = null) {
     h('div', { class: 'dc-stats' }, curveChart(d.stats.curve), rolesLine(d.stats.roles)),
     templateById(d.format, d.template) ? structureTable(templateById(d.format, d.template), [...d.spells, ...d.lands, ...basicCards].map((x) => ({ card: x.card, n: x.n })), !!d.commander) : null,
     d.warnings.length ? h('div', { class: 'dc-warnings' }, d.warnings.map((w) => h('p', {}, '⚠ ' + w))) : null,
+    d.ai ? h('div', { class: 'dc-aiplan' }, h('b', {}, '🧠 Montado por la IA'), d.aiPlan ? h('p', {}, d.aiPlan) : null,
+      d.aiTips && d.aiTips.length ? h('ul', {}, d.aiTips.map((t) => h('li', {}, t))) : null,
+      h('small', { class: 'muted' }, `IA gratuita (${d.provider || 'IA'}). Solo ha usado cartas de tu colección; puede equivocarse.`)) : null,
     synergyBlock(d),
     h('div', { class: 'lib-actions' },
       h('button', { class: 'gem small', onClick: () => saveAuto(d, nameInput.value.trim() || title, false) }, '💾 Guardar mazo'),

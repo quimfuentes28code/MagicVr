@@ -14,7 +14,7 @@
 // Tabla de límites: supabase/deckreview.sql.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { cleanRequest, buildMessages, parseReply, sanitizeReview, rateDecision, providersFrom } from './logic.js';
+import { cleanRequest, buildMessages, parseReply, sanitizeReview, rateDecision, providersFrom, cleanBuildRequest, buildBuildMessages, sanitizeBuild } from './logic.js';
 
 const env = (k: string) => Deno.env.get(k) || '';
 const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
@@ -45,7 +45,7 @@ async function allowed(ip: string, user: string | null) {
   return rateDecision({ byIp: a.count || 0, byUser: (b as any).count || 0, total: c.count || 0 });
 }
 
-async function ask(messages: unknown[]) {
+async function ask(messages: unknown[], maxTokens = 1800) {
   const providers = providersFrom(env);
   if (!providers.length) throw Object.assign(new Error('Sin IA configurada'), { status: 503 });
   let last: unknown = null;
@@ -57,7 +57,7 @@ async function ask(messages: unknown[]) {
         method: 'POST',
         signal: ctrl.signal,
         headers: { Authorization: 'Bearer ' + p.key, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://github.com/quimfuentes28code/MagicVr', 'X-Title': 'Invoka AR' },
-        body: JSON.stringify({ model: p.model, messages, temperature: 0.4, max_tokens: 1800, response_format: { type: 'json_object' } }),
+        body: JSON.stringify({ model: p.model, messages, temperature: 0.4, max_tokens: maxTokens, response_format: { type: 'json_object' } }),
       }).finally(() => clearTimeout(timer));
       const j = await r.json().catch(() => null);
       if (!r.ok) { last = `${p.name} ${r.status}: ${j?.error?.message || ''}`; console.warn(last); continue; }
@@ -76,7 +76,8 @@ Deno.serve(async (req) => {
   if (Number(req.headers.get('content-length') || 0) > 200_000) return fail('El mazo es demasiado grande.', 413);
   let body: any;
   try { body = await req.json(); } catch { return fail('Petición no válida.'); }
-  const c = cleanRequest(body);
+  const building = body && body.mode === 'build';
+  const c = building ? cleanBuildRequest(body) : cleanRequest(body);
   if (!c.ok) return fail(c.error!);
   const ip = clientIp(req.headers);
   const user = await userId(req);
@@ -84,6 +85,14 @@ Deno.serve(async (req) => {
     const gate = await allowed(ip, user);
     if (!gate.ok) return fail(gate.reason!, 429);
     await db.from('deck_reviews').insert({ ip, user_id: user });
+    if (building) {
+      // crear el mazo: la IA elige las cartas que no son tierra
+      const r = c.req as any;
+      const { parsed, provider } = await ask(buildBuildMessages(r), 4000);
+      const build = sanitizeBuild(parsed, r.pool, r.spells);
+      if (!build) return fail('La IA no ha dado un mazo válido. Prueba otra vez.', 502);
+      return json({ ok: true, build, provider });
+    }
     const { parsed, provider } = await ask(buildMessages(c.req!));
     const review = sanitizeReview(parsed, c.req!.deck.map((x) => x.name), c.req!.pool.map((x) => x.name));
     if (!review) return fail('La IA no ha dado una respuesta válida. Prueba otra vez.', 502);

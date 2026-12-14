@@ -137,16 +137,18 @@ Deno.serve(async (req) => {
     if (asking) {
       // pregunta libre sobre la colección: primero consultando internet; si no se puede, sin internet
       const r = c.req as any;
+      let webError = '';
       try {
         const [sys, usr] = buildAskMessages(r, { web: true }).map((m: any) => m.content);
         const w = await askWeb(sys, usr);
         const answer = parseWebAnswer(w.text, r.pool);
         if (answer) return json({ ok: true, answer: { ...answer, sources: w.sources, queries: w.queries, web: true }, provider: w.provider });
-      } catch (e) { console.warn('sin búsqueda web:', (e as any)?.message); }
+        webError = 'respuesta vacía';
+      } catch (e) { webError = String((e as any)?.detail || (e as any)?.message || e).slice(0, 300); console.warn('sin búsqueda web:', webError); }
       const { parsed, provider } = await ask(buildAskMessages(r), 1500);
       const answer = sanitizeAnswer(parsed, r.pool);
       if (!answer) return fail('La IA no ha dado una respuesta válida. Prueba otra vez.', 502);
-      return json({ ok: true, answer, provider });
+      return json({ ok: true, answer: { ...answer, web: false }, provider, webError });
     }
     if (building) {
       // crear el mazo: la IA elige las cartas que no son tierra

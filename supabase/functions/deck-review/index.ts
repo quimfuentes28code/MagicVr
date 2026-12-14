@@ -80,6 +80,7 @@ async function ask(messages: unknown[], maxTokens = 1800) {
 
 // Gemini con búsqueda de Google: la IA consulta internet (guías, EDHREC, artículos) antes
 // de responder y devuelve las fuentes. Texto libre (con búsqueda no se puede pedir JSON).
+// Necesita una clave de Gemini con facturación activada y el secreto GEMINI_WEB=1.
 async function askWeb(system: string, user: string, maxTokens = 2500) {
   const key = env('GEMINI_API_KEY');
   if (!key) throw new Error('sin Gemini');
@@ -139,7 +140,8 @@ Deno.serve(async (req) => {
       // pregunta libre sobre la colección: primero consultando internet; si no se puede, sin internet
       const r = c.req as any;
       let webError = '';
-      try {
+      // la búsqueda de Google no entra en la capa gratuita de Gemini: sólo si se activa (GEMINI_WEB=1)
+      if (env('GEMINI_WEB') === '1') try {
         const [sys, usr] = buildAskMessages(r, { web: true }).map((m: any) => m.content);
         const w = await askWeb(sys, usr);
         const answer = parseWebAnswer(w.text, r.pool);

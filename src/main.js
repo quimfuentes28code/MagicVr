@@ -36,7 +36,7 @@ import { resetTableSettings } from './ui/table.js';
 
 const app = document.getElementById('app');
 // Dorso oficial de las cartas (incluido en la app): ruta absoluta para que funcione desde cualquier hoja de estilos.
-document.documentElement.style.setProperty('--mtg-back', `url("${new URL('card-back.jpg', document.baseURI).href}"), linear-gradient(135deg, #3a2414, #1e120a)`);
+document.documentElement.style.setProperty('--mtg-back', `url("${new URL('invoka-back.jpg', document.baseURI).href}"), linear-gradient(135deg, #3a2414, #1e120a)`);
 const COLORS = Object.keys(BOT_DECKS);
 const BOT_NAMES = { G: 'Kaia la Druida', R: 'Teo el Trasgo', W: 'Brum el Paladín', B: 'Nyx la Sombra', U: 'Ilse la Maga' };
 
@@ -97,7 +97,7 @@ const dbListeners = new Set();
 let dbProgress = 0;
 const setDb = (t, p = dbProgress) => { dbStatus = t; dbProgress = p; dbListeners.forEach((f) => f(t)); };
 loadCardDb((p) => setDb(`Abriendo el gran grimorio… ${Math.round(p * 100)}%`, p))
-  .then(() => setDb(`${cardDbCount().toLocaleString('es-ES')} cartas de Magic listas para reconocer`, 1))
+  .then(() => setDb(`${cardDbCount().toLocaleString('es-ES')} cartas listas para reconocer`, 1))
   .catch(() => setDb('Sin base de datos local: se buscarán las cartas por internet', 1));
 function dbLine() {
   const el = h('div', { class: 'db-status' + (cardDbReady() ? ' ok' : '') }, dbStatus);
@@ -828,7 +828,7 @@ function rulesScreen(tab = 'rules') {
   } else if (tab === 'all') {
     const list = h('div', { class: 'deck-grid' });
     const info = h('p', { class: 'muted' }, cardDbReady()
-      ? `Busca cualquiera de las ${cardDbCount().toLocaleString('es-ES')} cartas de Magic, en español o en inglés.`
+      ? `Busca cualquiera de las ${cardDbCount().toLocaleString('es-ES')} cartas, en español o en inglés.`
       : 'El gran grimorio aún se está abriendo…');
     let timer;
     const input = h('input', { class: 'field-input', type: 'search', placeholder: 'Nombre de la carta…', onInput: () => {

@@ -169,13 +169,30 @@ export async function loadSetPool(code) {
   return slim;
 }
 
-/** Ilustración para el envoltorio del sobre: una mítica de la edición. */
+/** Colores del envoltorio según los colores de la carta de portada. */
+const THEME = { W: '#c9b47a', U: '#2f6fb8', B: '#5a3a78', R: '#b8402a', G: '#2f7a45', M: '#c9962f', C: '#7d8590' };
+export function packTheme(colors = []) {
+  return colors.length === 1 ? THEME[colors[0]] || THEME.C : colors.length > 1 ? THEME.M : THEME.C;
+}
+
+/**
+ * Portada del sobre de cada edición: la ilustración de su carta más popular (mítica o rara)
+ * y un color a juego. Cada edición tiene la suya y se guarda para no volver a pedirla.
+ */
 export async function packArt(code) {
-  const all = readLS('mtgvr-shop-art') || {};
+  const all = readLS('mtgvr-shop-art2') || {};
   if (all[code]) return all[code];
-  const res = await get(`${API}/cards/search?order=edhrec&q=${encodeURIComponent(`e:${code} (r:m or r:r) -t:basic`)}`);
-  const c = (res.data || [])[0];
-  const art = c ? slimCard(c).art : null;
-  if (art) writeLS('mtgvr-shop-art', { ...all, [code]: art });
-  return art;
+  let c = null;
+  for (const q of [`e:${code} r:m -t:basic`, `e:${code} r:r -t:basic`, `e:${code} -t:basic`]) {
+    try {
+      const res = await get(`${API}/cards/search?order=edhrec&q=${encodeURIComponent(q)}`);
+      c = (res.data || []).find((x) => slimCard(x).art);
+    } catch { c = null; }
+    if (c) break;
+  }
+  if (!c) return null;
+  const slim = slimCard(c);
+  const cover = { art: slim.art, color: packTheme(c.colors || c.card_faces?.[0]?.colors || []), card: slim.printedName || slim.name };
+  writeLS('mtgvr-shop-art2', { ...all, [code]: cover });
+  return cover;
 }

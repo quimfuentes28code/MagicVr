@@ -9,7 +9,7 @@
 
 :root {
   /* reverso de las cartas de Magic (imagen de Scryfall; si no carga, se ve el dibujo de respaldo) */
-  --mtg-back: url("../card-back.jpg"),
+  --mtg-back: url("../invoka-back.jpg"),
     radial-gradient(ellipse at 50% 50%, #c98a3a 0 18%, #6b3a17 19% 30%, transparent 31%), linear-gradient(135deg, #3a2414, #1e120a);
   --void: #07060c;
   --night: #120d1d;

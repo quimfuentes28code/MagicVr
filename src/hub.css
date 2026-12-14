@@ -336,16 +336,19 @@ html.fx-low .hub-bgimg { animation: none; }
 .shop-busy { position: fixed; z-index: 75; left: 50%; top: 50%; translate: -50% -50%; display: flex; align-items: center; gap: 10px; padding: 14px 22px; border-radius: 12px; background: rgba(12, 8, 5, .92); color: #ffe6a6; font-family: var(--title); box-shadow: 0 0 0 1px var(--gold-lo), 0 10px 30px #000; }
 
 /* --- el sobre (dibujado con CSS) --- */
-.pk { position: relative; aspect-ratio: 9 / 16; border-radius: 6px; overflow: visible; cursor: pointer; user-select: none;
-  background: linear-gradient(160deg, #3b2a18, #17100a 55%, #2d1f10); box-shadow: 0 8px 20px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 220, 150, .25); }
-.pk-art { position: absolute; left: 0; right: 0; top: 8%; bottom: 30%; background: #2a1d10 center 30% / cover; box-shadow: inset 0 0 30px rgba(0, 0, 0, .6); }
-.pk-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, .35), transparent 30%, transparent 65%, rgba(20, 12, 6, .95)); }
+.pk { --pk-c: #8a6a35; position: relative; aspect-ratio: 9 / 16; border-radius: 6px; overflow: visible; cursor: pointer; user-select: none;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--pk-c) 55%, #000), #120c08 60%, color-mix(in srgb, var(--pk-c) 40%, #000));
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 220, 150, .25), 0 0 0 2px color-mix(in srgb, var(--pk-c) 70%, #000); }
+.pk-art { position: absolute; left: 0; right: 0; top: 6%; bottom: 6%; background: transparent center 30% / auto 62%; background-repeat: no-repeat; transition: opacity .4s; }
+.pk-art[style*="background-image"] { background-size: cover; background-position: 50% 25%; }
+.pk-art::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, .45), transparent 22%, transparent 48%, color-mix(in srgb, var(--pk-c) 45%, rgba(8, 5, 3, .9)) 70%, rgba(8, 5, 3, .96)); }
 .pk-foilsheen { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; mix-blend-mode: soft-light; opacity: .8;
   background: linear-gradient(115deg, transparent 20%, rgba(255, 255, 255, .55) 38%, rgba(160, 220, 255, .45) 45%, rgba(255, 180, 240, .4) 52%, transparent 70%) 0 0 / 300% 100%;
   animation: pkSheen 4.5s ease-in-out infinite; }
 @keyframes pkSheen { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
 .pk-crimp { position: absolute; left: 0; right: 0; height: 8%; z-index: 2;
-  background: repeating-linear-gradient(90deg, #d9c08a 0 2px, #8a6a35 2px 4px), linear-gradient(180deg, #f3dfa8, #8f6c32);
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, .35) 0 2px, rgba(0, 0, 0, .25) 2px 4px), linear-gradient(180deg, #f3dfa8, color-mix(in srgb, var(--pk-c) 65%, #6b4a1e));
   background-blend-mode: multiply; }
 .pk-crimp.top { top: 0; border-radius: 6px 6px 0 0;
   -webkit-mask: conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) 50% / 8px 100%;
@@ -353,7 +356,7 @@ html.fx-low .hub-bgimg { animation: none; }
 .pk-crimp.bottom { bottom: 0; border-radius: 0 0 6px 6px;
   -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 8px 100%;
   mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 8px 100%; }
-.pk-band { position: absolute; left: 6%; right: 6%; bottom: 10%; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.pk-band { position: absolute; left: 0; right: 0; bottom: 8%; z-index: 1; padding: 6% 6% 3%; border-top: 2px solid color-mix(in srgb, var(--pk-c) 60%, #f3dfa8); display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
 .pk-icon { width: 30%; aspect-ratio: 1; object-fit: contain; filter: invert(1) sepia(1) saturate(3) hue-rotate(-8deg) brightness(.95) drop-shadow(0 1px 2px #000); }
 .pk-name { font-family: var(--title); color: #ffe9b0; font-size: .82em; line-height: 1.1; text-shadow: 0 1px 3px #000; }
 .pk-band small { font-size: .6em; color: #cdb582; letter-spacing: .04em; }

@@ -15,7 +15,7 @@ export const SOCIAL = {
 };
 
 export const FALLBACK = [
-  { id: 'bienvenida', date: '2026-12-14', tag: 'Novedad', title: 'Bienvenido a Invoka AR', text: 'Juega a Magic con tus cartas físicas: la cámara las reconoce y la mesa cobra vida.', art: 'Serra Angel' },
+  { id: 'bienvenida', date: '2026-12-14', tag: 'Novedad', title: 'Bienvenido a Invoka AR', text: 'Juega con tus cartas físicas: la cámara las reconoce y la mesa cobra vida.', art: 'Serra Angel' },
 ];
 
 /** Ilustración de una carta (recorte del arte) para las noticias. */

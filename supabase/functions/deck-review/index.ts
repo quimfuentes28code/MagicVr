@@ -49,10 +49,13 @@ async function ask(messages: unknown[], maxTokens = 1800) {
   const providers = providersFrom(env);
   if (!providers.length) throw Object.assign(new Error('Sin IA configurada'), { status: 503 });
   let last: unknown = null;
+  const deadline = Date.now() + 110000; // Supabase corta la función hacia los 150 s
   for (const p of providers) {
+    const left = deadline - Date.now();
+    if (left < 12000) break;
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 85000);
+      const timer = setTimeout(() => ctrl.abort(), Math.min(60000, left));
       const r = await fetch(p.url, {
         method: 'POST',
         signal: ctrl.signal,

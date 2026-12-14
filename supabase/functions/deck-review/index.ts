@@ -59,8 +59,13 @@ async function ask(messages: unknown[], maxTokens = 1800) {
         headers: { Authorization: 'Bearer ' + p.key, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://github.com/quimfuentes28code/MagicVr', 'X-Title': 'Invoka AR' },
         body: JSON.stringify({ model: p.model, messages, temperature: 0.4, max_tokens: maxTokens, response_format: { type: 'json_object' }, ...(p.extra || {}) }),
       }).finally(() => clearTimeout(timer));
-      const j = await r.json().catch(() => null);
-      if (!r.ok) { last = `${p.name} ${r.status}: ${j?.error?.message || ''}`; console.warn(last); continue; }
+      const raw = await r.text().catch(() => '');
+      let j: any = null;
+      try { j = JSON.parse(raw); } catch { j = null; }
+      if (!r.ok) {
+        const msg = j?.error?.message || (Array.isArray(j) ? j[0]?.error?.message : '') || raw.slice(0, 160);
+        last = `${p.name} (${p.model}) ${r.status}: ${msg}`; console.warn(last); continue;
+      }
       const text = j?.choices?.[0]?.message?.content || '';
       const parsed = parseReply(text);
       if (parsed) return { parsed, provider: p.name };

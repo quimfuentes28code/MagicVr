@@ -36,3 +36,15 @@ test('base de datos completa: busca cualquier carta y empareja lecturas de la c�
   assert.equal(bolt.effects.spell[0].kind, 'damage');
   assert.match(bolt.image, /^https:\/\/cards\.scryfall\.io\/normal\/front\//);
 });
+
+test('nombres alternativos impresos (Final Fantasy, Godzilla…) llevan a la carta real', async () => {
+  const carddb = await import('../src/carddb.js');
+  const { matchKnown } = await import('../src/vision.js');
+  carddb._loadForTests({ cards: [
+    { o: 'fp', n: 'Fatal Push', en: 'Empujón fatal', m: '{B}', v: 1, t: 'Instant', x: 'Destroy target creature if it has mana value 2 or less.', c: 'B', ci: 'B', a: ['Battle at the Big Bridge'] },
+    { o: 'sh', n: 'Shock', en: 'Choque', m: '{R}', v: 1, t: 'Instant', x: 'Shock deals 2 damage to any target.', c: 'R', ci: 'R' },
+  ] });
+  assert.equal(carddb.cardByName('Battle at the Big Bridge').name, 'Fatal Push');
+  assert.deepEqual(carddb.searchNames('battle at'), ['Battle at the Big Bridge']);
+  assert.equal(matchKnown('Battle at the Big Bridge {B}').best?.card.name, 'Fatal Push');
+});

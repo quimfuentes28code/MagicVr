@@ -5,6 +5,7 @@ name: Funciones de IA en Supabase
 #   SUPABASE_ACCESS_TOKEN  (supabase.com/dashboard/account/tokens)  obligatorio
 #   GROQ_API_KEY           (console.groq.com/keys)                  la IA gratuita
 #   GEMINI_API_KEY         (aistudio.google.com, opcional, de reserva)
+#   OPENROUTER_API_KEY     (openrouter.ai/keys, opcional, última reserva)
 # Se lanza sola al cambiar algo de supabase/ en main, o a mano desde Actions.
 on:
   push:
@@ -26,6 +27,7 @@ jobs:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       PROJECT_REF: tzbkfcljrzwvttgmrrbs
     steps:
       - uses: actions/checkout@v4
@@ -58,6 +60,8 @@ jobs:
           args=()
           [ -n "$GROQ_API_KEY" ] && args+=("GROQ_API_KEY=$GROQ_API_KEY")
           [ -n "$GEMINI_API_KEY" ] && args+=("GEMINI_API_KEY=$GEMINI_API_KEY")
+          [ -n "$OPENROUTER_API_KEY" ] && args+=("OPENROUTER_API_KEY=$OPENROUTER_API_KEY")
+          echo "Claves de IA presentes: ${#args[@]} (Groq=${GROQ_API_KEY:+sí} Gemini=${GEMINI_API_KEY:+sí} OpenRouter=${OPENROUTER_API_KEY:+sí})"
           if [ ${#args[@]} -gt 0 ]; then
             supabase secrets set --yes --project-ref "$PROJECT_REF" "${args[@]}"
           else

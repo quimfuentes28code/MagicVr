@@ -11,6 +11,11 @@ import { synergyTracker, AXES } from './synergy.js';
 // Combos conocidos (los carga src/combos.js desde public/combos.json): [{ cards: [oracle ids], result, cmd }]
 let KNOWN_COMBOS = [];
 export function setCombos(list) { KNOWN_COMBOS = Array.isArray(list) ? list : []; }
+/** Combos conocidos con todas sus piezas en ese conjunto de cartas (ids de oráculo). */
+export function combosAmong(ids, format = '1v1') {
+  const has = ids instanceof Set ? ids : new Set(ids);
+  return KNOWN_COMBOS.filter((c) => (format !== 'commander' || c.cmd !== false) && c.cards.length >= 2 && c.cards.every((id) => has.has(id)));
+}
 
 export const COLORS = ['W', 'U', 'B', 'R', 'G'];
 export const BASICS = { W: 'Plains', U: 'Island', B: 'Swamp', R: 'Mountain', G: 'Forest' };

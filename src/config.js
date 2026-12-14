@@ -16,4 +16,4 @@ export const DISCORD_VOICE_ENABLED = false;
 // Revisión de mazos con IA (gratis para el jugador): se enciende cuando la función
 // «deck-review» está desplegada en Supabase con al menos una clave de IA gratuita
 // (ver supabase/functions/deck-review/index.ts y supabase/deckreview.sql).
-export const DECK_REVIEW_ENABLED = false;
+export const DECK_REVIEW_ENABLED = env.VITE_DECK_REVIEW === '1';

@@ -5,6 +5,7 @@
 
 import { h, clear, sheet, toast, setText } from './dom.js';
 import { cardInfo } from './cardview.js';
+import { icon } from './icons.js';
 import { player, displayName } from '../engine/game.js';
 
 const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -41,11 +42,45 @@ export function createVirtualDeck({ session, cards, commander = null, onPlay }) 
     bar.style.setProperty('--cols', hand.length > 12 ? 6 : hand.length > 8 ? 5 : 4);
   }
 
+  /** Ficha de una carta de tu mano, con flechas para pasar a la anterior o la siguiente. */
   function cardMenu(c) {
+    let idx = Math.max(0, hand.findIndex((x) => x.vuid === c.vuid));
+    const body = h('div', { class: 'vcm' });
     let close;
-    close = sheet(cardInfo(c, h('div', { class: 'row-btns' },
-      h('button', { class: 'act primary', onClick: () => { close(); play(c); } }, c.isLand ? 'Jugar tierra' : 'Jugar'),
-      h('button', { class: 'act', onClick: () => { close(); discard(c, 'la descartas'); } }, 'Descartar'))));
+    const go = (d) => { if (hand.length < 2) return; idx = (idx + d + hand.length) % hand.length; render(); };
+    function render() {
+      const card = hand[idx];
+      if (!card) { close && close(); return; }
+      for (const b of bar.children) b.classList.toggle('viewing', b === bar.children[idx]);
+      clear(body).append(
+        hand.length > 1 ? h('div', { class: 'vcm-nav' },
+          h('button', { class: 'rune-btn vcm-arrow', 'aria-label': 'Carta anterior', onClick: () => go(-1) }, icon('back')),
+          h('span', { class: 'vcm-count' }, `Carta ${idx + 1} de ${hand.length}`),
+          h('button', { class: 'rune-btn vcm-arrow', 'aria-label': 'Carta siguiente', onClick: () => go(1) }, icon('forth'))) : null,
+        cardInfo(card, h('div', { class: 'row-btns' },
+          h('button', { class: 'act primary', onClick: () => { close(); play(card); } }, card.isLand ? 'Jugar tierra' : 'Jugar'),
+          h('button', { class: 'act', onClick: () => { close(); discard(card, 'la descartas'); } }, 'Descartar'))));
+    }
+    const onKey = (ev) => {
+      if (ev.target && /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName)) return;
+      if (ev.key === 'ArrowLeft') { ev.preventDefault(); go(-1); }
+      if (ev.key === 'ArrowRight') { ev.preventDefault(); go(1); }
+    };
+    // deslizar el dedo a los lados también pasa de carta
+    let tx = null, ty = 0;
+    body.addEventListener('touchstart', (ev) => { const t = ev.touches[0]; tx = t.clientX; ty = t.clientY; }, { passive: true });
+    body.addEventListener('touchend', (ev) => {
+      if (tx == null) return;
+      const t = ev.changedTouches[0], dx = t.clientX - tx;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(t.clientY - ty)) go(dx < 0 ? 1 : -1);
+      tx = null;
+    });
+    document.addEventListener('keydown', onKey);
+    close = sheet(body, { className: 'vcm-sheet', onClose: () => {
+      document.removeEventListener('keydown', onKey);
+      for (const b of bar.children) b.classList.remove('viewing');
+    } });
+    render();
   }
 
   function play(c) {

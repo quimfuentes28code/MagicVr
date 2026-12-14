@@ -9,7 +9,7 @@ import { lowFx } from '../settings.js';
 import { PACK_PRICE, BUNDLE, packCost, payPacks, poolByRarity, openPack, highlights, loadSets, loadSetPool, packArt } from '../boosters.js';
 import { getProgress, receivePack } from './library.js';
 
-const BACK = './card-back.jpg';
+const BACK = './invoka-back.jpg';
 const RARITY_ES = { common: 'Común', uncommon: 'Infrecuente', rare: 'Rara', mythic: 'Mítica' };
 const fmtGold = (n) => n.toLocaleString('es-ES');
 
@@ -26,7 +26,12 @@ function packWrap(set, { big = false } = {}) {
       h('small', {}, 'Sobre de juego · 13 cartas')),
     h('div', { class: 'pk-logo' }, 'INVOKA'),
     h('div', { class: 'pk-crimp bottom' }));
-  packArt(set.code).then((url) => { if (url) art.style.backgroundImage = `url("${url}")`; }).catch(() => {});
+  packArt(set.code).then((cover) => {
+    if (!cover) return;
+    art.style.backgroundImage = `url("${cover.art}")`;
+    el.style.setProperty('--pk-c', cover.color);
+    el.title = `Portada: ${cover.card}`;
+  }).catch(() => {});
   return el;
 }
 

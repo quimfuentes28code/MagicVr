@@ -31,7 +31,7 @@ export function explainType(card) {
   if (/Planeswalker/.test(card.typeLine)) return 'PLANESWALKER: un aliado poderoso con contadores de lealtad. Puedes usar una habilidad suya por turno.';
   if (/Artifact/.test(card.typeLine)) return 'ARTEFACTO: un permanente (objeto mágico) que se queda en el campo de batalla.';
   if (/Enchantment/.test(card.typeLine)) return 'ENCANTAMIENTO: un permanente con un efecto continuo mientras esté en el campo de batalla.';
-  return 'Carta de Magic.';
+  return 'Carta.';
 }
 
 export function keywordList(card) {

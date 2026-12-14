@@ -11,7 +11,7 @@ function steps(me) {
   return [
     {
       title: 'Bienvenido, aprendiz',
-      text: 'En Magic cada jugador empieza con 20 vidas. Ganas si dejas a tu rival a 0. Vamos a jugar una partida de práctica contra un golem, paso a paso.',
+      text: 'En Invoka cada jugador empieza con 20 vidas. Ganas si dejas a tu rival a 0. Vamos a jugar una partida de práctica contra un golem, paso a paso.',
     },
     {
       title: 'La mesa a través de la cámara',

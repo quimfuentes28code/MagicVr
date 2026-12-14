@@ -45,7 +45,7 @@ async function allowed(ip: string, user: string | null) {
   return rateDecision({ byIp: a.count || 0, byUser: (b as any).count || 0, total: c.count || 0 });
 }
 
-async function ask(messages: unknown[], maxTokens = 1800) {
+async function ask(messages: unknown[], maxTokens = 1800, think = 'low') {
   const providers = providersFrom(env);
   if (!providers.length) throw Object.assign(new Error('Sin IA configurada'), { status: 503 });
   let last: unknown = null;
@@ -60,7 +60,7 @@ async function ask(messages: unknown[], maxTokens = 1800) {
         method: 'POST',
         signal: ctrl.signal,
         headers: { Authorization: 'Bearer ' + p.key, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://github.com/quimfuentes28code/MagicVr', 'X-Title': 'Invoka AR' },
-        body: JSON.stringify({ model: p.model, messages, temperature: 0.4, max_tokens: maxTokens, response_format: { type: 'json_object' }, ...(p.extra || {}) }),
+        body: JSON.stringify({ model: p.model, messages, temperature: 0.4, max_tokens: maxTokens, response_format: { type: 'json_object' }, ...(p.extra || {}), ...(p.extra?.reasoning_effort ? { reasoning_effort: think } : {}) }),
       }).finally(() => clearTimeout(timer));
       const raw = await r.text().catch(() => '');
       let j: any = null;
@@ -148,7 +148,7 @@ Deno.serve(async (req) => {
         if (answer) return json({ ok: true, answer: { ...answer, sources: w.sources, queries: w.queries, web: true }, provider: w.provider });
         webError = 'respuesta vacía';
       } catch (e) { webError = String((e as any)?.detail || (e as any)?.message || e).slice(0, 600); console.warn('sin búsqueda web:', webError); }
-      const { parsed, provider } = await ask(buildAskMessages(r), 1500);
+      const { parsed, provider } = await ask(buildAskMessages(r), 6000, 'medium'); // pensando más, como en el chat de Gemini
       const answer = sanitizeAnswer(parsed, r.pool);
       if (!answer) return fail('La IA no ha dado una respuesta válida. Prueba otra vez.', 502);
       return json({ ok: true, answer: { ...answer, web: false }, provider, webError });

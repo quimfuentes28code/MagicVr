@@ -52,12 +52,12 @@ async function ask(messages: unknown[], maxTokens = 1800) {
   for (const p of providers) {
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 55000);
+      const timer = setTimeout(() => ctrl.abort(), 85000);
       const r = await fetch(p.url, {
         method: 'POST',
         signal: ctrl.signal,
         headers: { Authorization: 'Bearer ' + p.key, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://github.com/quimfuentes28code/MagicVr', 'X-Title': 'Invoka AR' },
-        body: JSON.stringify({ model: p.model, messages, temperature: 0.4, max_tokens: maxTokens, response_format: { type: 'json_object' } }),
+        body: JSON.stringify({ model: p.model, messages, temperature: 0.4, max_tokens: maxTokens, response_format: { type: 'json_object' }, ...(p.extra || {}) }),
       }).finally(() => clearTimeout(timer));
       const j = await r.json().catch(() => null);
       if (!r.ok) { last = `${p.name} ${r.status}: ${j?.error?.message || ''}`; console.warn(last); continue; }
@@ -65,9 +65,9 @@ async function ask(messages: unknown[], maxTokens = 1800) {
       const parsed = parseReply(text);
       if (parsed) return { parsed, provider: p.name };
       last = `${p.name}: respuesta sin JSON`;
-    } catch (e) { last = `${p.name}: ${e}`; console.warn(last); }
+    } catch (e) { last = `${p.name}: ${(e as any)?.name === 'AbortError' ? 'tardó demasiado' : e}`; console.warn(last); }
   }
-  throw new Error(String(last || 'Sin respuesta'));
+  throw Object.assign(new Error(String(last || 'Sin respuesta')), { detail: String(last || '').slice(0, 300) });
 }
 
 Deno.serve(async (req) => {
@@ -100,6 +100,6 @@ Deno.serve(async (req) => {
   } catch (e: any) {
     console.error(e);
     if (e?.status === 503) return fail('La revisión con IA no está configurada.', 503);
-    return fail('Las IA gratuitas están saturadas ahora mismo. Prueba en un rato.', 502);
+    return json({ ok: false, error: 'Las IA gratuitas están saturadas ahora mismo. Prueba en un rato.', detail: e?.detail || null }, 502);
   }
 });

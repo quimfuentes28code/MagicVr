@@ -43,7 +43,7 @@ async function callAi(body) {
   const token = await accessToken().catch(() => null);
   if (token) headers.Authorization = 'Bearer ' + token;
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 100000);
+  const timer = setTimeout(() => ctrl.abort(), 140000);
   try {
     const r = await fetch(ENDPOINT, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
     const j = await r.json().catch(() => ({}));
@@ -124,7 +124,7 @@ export async function reviewDeck(input, pool) {
   const token = await accessToken().catch(() => null);
   if (token) headers.Authorization = 'Bearer ' + token;
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 90000);
+  const timer = setTimeout(() => ctrl.abort(), 140000);
   try {
     const r = await fetch(ENDPOINT, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
     const j = await r.json().catch(() => ({}));

@@ -265,7 +265,7 @@ export function importDialog() {
           delete e.n;
           const k = L.keyOf(e);
           if (deck.cards[k]) deck.cards[k].n += r.n; else deck.cards[k] = { ...e, n: r.n };
-          if (r.cmd && deck.format === 'commander') deck.commander = k;
+          if (r.cmd && deck.format === 'commander') { if (!deck.commander) deck.commander = k; else if (!deck.partner && k !== deck.commander) deck.partner = k; }
         }
         L.save();
         close();

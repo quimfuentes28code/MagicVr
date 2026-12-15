@@ -983,3 +983,37 @@ test('equipar no gira el equipo; la criatura equipada ataca y el equipo sigue en
   assert.ok(!perm(s, sword).tapped, 'el equipo no se gira');
   assert.equal(life(s, 'b'), 16, 'ataca con +2/+0');
 });
+
+test('commander con dos comandantes (Partner): impuesto propio y 21 de daño contados por separado', () => {
+  let s = createGame({ mode: 'commander', seed: 4, first: 0, players: [{ id: 'a', name: 'Ana' }, { id: 'b', name: 'Bea' }] });
+  const c1 = creature('Uno', 7, 7, [], { isLegendary: true, typeLine: 'Legendary Creature — Human' });
+  const c2 = creature('Dos', 7, 7, [], { isLegendary: true, typeLine: 'Legendary Creature — Elf' });
+  s = apply(s, { t: 'setCommander', by: 'a', card: c1 });
+  s = apply(s, { t: 'setCommander', by: 'a', card: c2, slot: 2 });
+  assert.ok(s.players[0].commanderInZone && s.players[0].commanderInZone2);
+  s = act(s, { t: 'castCommander', by: 'a', force: true, slot: 2 });
+  assert.equal(s.players[0].commanderTax2, 2);
+  assert.equal(s.players[0].commanderTax, 0, 'el impuesto de cada comandante va por separado');
+  assert.ok(s.players[0].commanderInZone && !s.players[0].commanderInZone2);
+  s = act(s, { t: 'castCommander', by: 'a', force: true });
+  const [u1, u2] = ['Uno', 'Dos'].map((n) => s.players[0].battlefield.find((p) => p.card.name === n).uid);
+  assert.equal(perm(s, u2).cmdSlot, 2);
+  // muere el segundo: la elección es para ese comandante
+  s = act(s, { t: 'move', by: 'b', uid: u2, to: 'graveyard' });
+  s = act(s, { t: 'choice', by: 'a', type: 'commanderZone', uid: u2, yes: true });
+  assert.ok(s.players[0].commanderInZone2 && !s.players[0].commanderInZone);
+  s = act(s, { t: 'castCommander', by: 'a', force: true, slot: 2 });
+  assert.equal(s.players[0].commanderTax2, 4);
+  const u3 = s.players[0].battlefield.find((p) => p.card.name === 'Dos').uid;
+  s.turn = 5;
+  for (let i = 0; i < 2; i++) {
+    for (const u of [u1, u3]) { perm(s, u).sick = false; perm(s, u).tapped = false; }
+    s = combat(s, [u1, u3], [], { target: 'b' });
+  }
+  assert.equal(s.players[1].cmdDamage.a, 14);
+  assert.equal(s.players[1].cmdDamage['a#2'], 14);
+  assert.ok(!s.players[1].eliminated, '14 + 14 de dos comandantes distintos no eliminan');
+  perm(s, u1).tapped = false;
+  s = combat(s, [u1], [], { target: 'b' });
+  assert.ok(s.players[1].eliminated, '21 del mismo comandante sí');
+});

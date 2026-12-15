@@ -11,12 +11,11 @@ export const bgUrl = (k) => BG[k] || BG.home;
 
 const NAV = [
   ['home', 'Inicio', 'door'],
-  ['profile', 'Perfil', 'person'],
-  ['decks', 'Mazos', 'cards'],
   ['play', 'Jugar', 'swords'],
   ['path', 'Camino', 'flag'],
-  ['shop', 'Tienda', 'chest'],
   ['library', 'Biblioteca', 'book'],
+  ['decks', 'Mazos', 'cards'],
+  ['shop', 'Tienda', 'chest'],
   ['grimoire', 'Grimorio', 'grimoire'],
 ];
 // lo que se abre sin haber terminado el camino
@@ -50,6 +49,7 @@ export function navBar({ progress, active, go, settings, newsBadge = 0 }) {
     })),
     h('div', { class: 'hub-right' },
       h('div', { class: 'hub-gold', title: 'Oro: lo ganas en cada victoria. Pronto podrás gastarlo en la tienda.' }, coin(), h('b', {}, progress.gold.toLocaleString('es-ES'))),
+      h('button', { class: 'hub-gear hub-prof' + (active === 'profile' ? ' on' : ''), title: 'Perfil', 'aria-label': 'Perfil', onClick: () => go('profile') }, icon('person')),
       h('button', { class: 'hub-gear', title: 'Ajustes', 'aria-label': 'Ajustes', onClick: settings }, icon('gear'))));
 }
 
@@ -142,7 +142,7 @@ export function pathTrack(progress, onNode) {
       onClick: () => onNode(i, state),
     },
       h('span', { class: 'hub-node-top' }, done ? '✔' : `${i + 1}/${CAMPAIGN_LEN}`),
-      h('span', { class: 'hub-node-medal', 'data-c': st.color }, st.boss ? icon('crown') : icon('golem')),
+      h('span', { class: 'hub-node-medal', 'data-c': st.color }, rivalFace(st)),
       h('span', { class: 'hub-node-reward' }, coin(), st.reward),
       h('span', { class: 'hub-node-name' }, st.name));
   }));
@@ -182,6 +182,14 @@ export function homeScreen(app, a) {
   });
 }
 
+/** Cara del rival en el círculo: su retrato (personaje de Magic) o, si no carga, el icono. */
+function rivalFace(st) {
+  const fallback = st.boss ? icon('crown') : icon('golem');
+  if (!st.portrait) return fallback;
+  return h('img', { class: 'hub-face', src: st.portrait, alt: st.name, loading: 'lazy', decoding: 'async',
+    onError: (ev) => ev.target.replaceWith(fallback) });
+}
+
 /** Pantalla «Camino del Aprendiz»: las 5 batallas con su explicación. */
 export function pathScreen(app, a) {
   const p = a.progress;
@@ -189,7 +197,7 @@ export function pathScreen(app, a) {
     const done = p.campaign > i;
     const cur = p.campaign === i;
     return h('div', { class: 'hub-stage parchment' + (done ? ' done' : cur ? ' next' : ' locked') + (st.boss ? ' boss' : '') },
-      h('div', { class: 'hub-stage-medal', 'data-c': st.color }, st.boss ? icon('crown') : icon('golem')),
+      h('div', { class: 'hub-stage-medal', 'data-c': st.color }, rivalFace(st)),
       h('div', { class: 'hub-stage-body' },
         h('small', {}, `Batalla ${i + 1} · ${st.title}`),
         h('h3', {}, st.name),

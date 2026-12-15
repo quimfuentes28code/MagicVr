@@ -17,7 +17,7 @@ const small = (url) => (url ? url.replace('/normal/', '/small/') : null);
  * cards: cartas del mazo (una por copia, sin el comandante) · commander: carta o null
  * onPlay(card): juega la carta (el mismo camino que una carta vista por la cámara)
  */
-export function createVirtualDeck({ session, cards, commander = null, onPlay }) {
+export function createVirtualDeck({ session, cards, commander = null, partner = null, onPlay }) {
   const me = () => session.me;
   let library = shuffle(cards.map(withUid));
   let hand = library.splice(0, 7);
@@ -362,6 +362,7 @@ export function createVirtualDeck({ session, cards, commander = null, onPlay }) 
 
   // el comandante ya está en tu zona de mando (lo pone la partida al empezar)
   if (commander && !player(session.state, me())?.commander) setTimeout(() => session.dispatch({ t: 'setCommander', card: commander }), 0);
+  if (partner && !player(session.state, me())?.commander2) setTimeout(() => session.dispatch({ t: 'setCommander', card: partner, slot: 2 }), 0);
   paint();
   const unsub = session.subscribe(sync);
   /** «Deshacer»: la última carta jugada vuelve a tu mano (antes de que la partida lo deshaga). */

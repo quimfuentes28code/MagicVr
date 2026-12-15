@@ -105,6 +105,10 @@ export function createGame({ mode = '1v1', players, seed = Date.now(), first = n
     commander: null,
     commanderTax: 0,
     commanderInZone: false,
+    // segundo comandante (Partner, Amigos para siempre, Trasfondo…): impuesto y zona propios
+    commander2: null,
+    commanderTax2: 0,
+    commanderInZone2: false,
     landsPlayed: 0,
     manaPool: [], // maná ya sacado al girar tierras a mano: [['B'], ['W','U'], ...]
     eliminated: false,
@@ -129,6 +133,7 @@ export function createGame({ mode = '1v1', players, seed = Date.now(), first = n
       if (pl.isBot) botMulligan(s, pl, rnd, s.players.length > 2);
     }
     if (commander && src.commander) setCommander(s, pl, src.commander);
+    if (commander && src.commander2) setCommander(s, pl, src.commander2, 2);
   });
   const starter = s.players[first];
   pushEvent(s, 'start', rolls
@@ -461,9 +466,15 @@ function drawCard(s, pl) {
   return c;
 }
 
-function setCommander(s, pl, card) {
-  pl.commander = { ...card, uid: s.nextId++ };
-  pl.commanderInZone = true;
+/** Campos del comandante 1 o 2 de un jugador: [carta, impuesto, en la zona de mando]. */
+export const cmdKeys = (slot) => (slot === 2 ? ['commander2', 'commanderTax2', 'commanderInZone2'] : ['commander', 'commanderTax', 'commanderInZone']);
+/** Clave del daño de comandante (903.10a: se cuenta por cada comandante, no por jugador). */
+export const cmdDamageKey = (ownerId, slot) => (slot === 2 ? ownerId + '#2' : ownerId);
+
+function setCommander(s, pl, card, slot = 1) {
+  const [c, , z] = cmdKeys(slot);
+  pl[c] = { ...card, uid: s.nextId++ };
+  pl[z] = true;
 }
 
 function makePerm(s, card, ownerId) {
@@ -479,6 +490,7 @@ function makePerm(s, card, ownerId) {
     pump: { p: 0, t: 0 },
     // un comandante que vuelve al campo desde el cementerio o el exilio sigue siendo comandante
     isCommander: !!card.isCommanderCard,
+    cmdSlot: card.isCommanderCard === 2 ? 2 : 1,
     attachedTo: null,
   };
 }
@@ -649,7 +661,7 @@ function resolveItem(s, item) {
   }
   if (card.isPermanent) {
     const perm = makePerm(s, card, pl.id);
-    if (item.commander) perm.isCommander = true;
+    if (item.commander) { perm.isCommander = true; perm.cmdSlot = item.commander === 2 ? 2 : 1; }
     pl.battlefield.push(perm);
     pushEvent(s, 'play', `${name} entra al campo de batalla.`, { uid: perm.uid, by: pl.id, color: card.colors[0] || card.produces[0] || 'C' });
     const aura = attachOf(card)?.aura && (item.targets || []).find((t) => t.uid != null && t.attach);
@@ -894,21 +906,27 @@ const HANDLERS = {
   },
 
   setCommander(s, a, pl) {
-    setCommander(s, pl, a.card);
-    pushEvent(s, 'info', `${pl.name} elige como comandante a ${displayName(a.card)}.`);
+    const slot = a.slot === 2 ? 2 : 1;
+    setCommander(s, pl, a.card, slot);
+    pushEvent(s, 'info', `${pl.name} elige como ${slot === 2 ? 'segundo ' : ''}comandante a ${displayName(a.card)}.`);
   },
 
+  /** Lanzar un comandante desde la zona de mando (903.8: +2 de impuesto por cada vez, para cada comandante). */
   castCommander(s, a, pl) {
-    if (!pl.commander || !pl.commanderInZone) return s;
+    const slot = a.slot === 2 ? 2 : 1;
+    const [ck, tk, zk] = cmdKeys(slot);
+    const cmd = pl[ck];
+    if (!cmd || !pl[zk]) return s;
     const myTurn = activePlayer(s).id === pl.id;
-    if (!a.force && (!myTurn || !isMain(s) || s.stack.length)) return illegal(s, pl.id, 'El comandante se lanza en tu turno, en una fase principal y con la pila vacía.', a);
-    const plan = planPayment(pl, pl.commander.manaCost, pl.commanderTax);
+    const instant = (cmd.typeLine || '').includes('Instant') || keywordsOf(cmd).includes('flash');
+    if (!a.force && !instant && (!myTurn || !isMain(s) || s.stack.length)) return illegal(s, pl.id, 'El comandante se lanza en tu turno, en una fase principal y con la pila vacía.', a);
+    const plan = planPayment(pl, cmd.manaCost, pl[tk]);
     if (plan) tapForPayment(pl, plan);
-    else if (!a.force) return illegal(s, pl.id, `No tienes maná suficiente. Tu comandante cuesta ${pl.commander.manaCost}${pl.commanderTax ? ` + ${pl.commanderTax} de impuesto` : ''}.`, a);
-    pl.commanderInZone = false;
-    pl.commanderTax += 2;
-    pushStack(s, { by: pl.id, card: stripCard(pl.commander), targets: a.targets || [], commander: true });
-    pushEvent(s, 'cast', `${pl.name} lanza a su comandante ${displayName(pl.commander)} desde la zona de mando.`, { by: pl.id, card: stripCard(pl.commander), color: pl.commander.colors[0] || 'C', stackId: stackTop(s).id });
+    else if (!a.force) return illegal(s, pl.id, `No tienes maná suficiente. Tu comandante cuesta ${cmd.manaCost}${pl[tk] ? ` + ${pl[tk]} de impuesto` : ''}.`, a);
+    pl[zk] = false;
+    pl[tk] += 2;
+    pushStack(s, { by: pl.id, card: stripCard(cmd), targets: a.targets || [], commander: slot });
+    pushEvent(s, 'cast', `${pl.name} lanza a su comandante ${displayName(cmd)} desde la zona de mando.`, { by: pl.id, card: stripCard(cmd), color: cmd.colors[0] || 'C', stackId: stackTop(s).id });
     resolveReady(s);
   },
 
@@ -1109,11 +1127,12 @@ const HANDLERS = {
     }
     if (ch.type === 'commanderZone') {
       const zone = ch.from === 'exile' ? pl.exile : pl.graveyard;
-      const k = zone.findIndex((c) => c.isCommanderCard);
+      const slot = ch.slot === 2 ? 2 : 1;
+      const k = zone.findIndex((c) => (c.isCommanderCard === 2 ? 2 : 1) === slot && c.isCommanderCard);
       if (a.yes && k >= 0) {
         zone.splice(k, 1);
-        pl.commanderInZone = true;
-        pushEvent(s, 'info', `${ch.name} vuelve a la zona de mando (la próxima vez cuesta ${pl.commanderTax} más).`);
+        pl[cmdKeys(slot)[2]] = true;
+        pushEvent(s, 'info', `${ch.name} vuelve a la zona de mando (la próxima vez cuesta ${pl[cmdKeys(slot)[1]]} más).`);
       } else if (k >= 0) pushEvent(s, 'info', `${ch.name} se queda ${ch.from === 'exile' ? 'en el exilio' : 'en el cementerio'}. Si vuelve al campo, sigue siendo tu comandante.`);
       return s;
     }
@@ -1629,7 +1648,7 @@ function resolveCombat(s, phase) {
       t.life -= amt;
       pushEvent(s, 'life', `${t.name} recibe ${amt} de daño de ${displayName(src.card)} (${t.life}).`, { target: t.id, delta: -amt, uid: src.uid });
     }
-    if (src.isCommander) t.cmdDamage[src.ownerId] = (t.cmdDamage[src.ownerId] || 0) + amt;
+    if (src.isCommander) { const key = cmdDamageKey(src.ownerId, src.cmdSlot); t.cmdDamage[key] = (t.cmdDamage[key] || 0) + amt; }
     if (has(src, 'lifelink')) player(s, src.ownerId).life += amt;
     const tox = keywordsOf(src.card).map((k) => k.match(/^toxic (\d+)/)).find(Boolean);
     if (tox && amt > 0) { t.poison += +tox[1]; pushEvent(s, 'life', `${t.name} recibe ${tox[1]} contador${+tox[1] > 1 ? 'es' : ''} de veneno (tóxico) (${t.poison}/10).`, { target: t.id, delta: 0 }); }
@@ -1778,7 +1797,7 @@ function resolveEffectsInner(s, pl, card, fx, targets, name, source = null, info
         if (idx >= 0) {
           const [it] = s.stack.splice(idx, 1);
           const owner = player(s, it.by);
-          if (it.commander) owner.commanderInZone = true;
+          if (it.commander) owner[cmdKeys(it.commander === 2 ? 2 : 1)[2]] = true;
           else owner.graveyard.push(it.card);
           pushEvent(s, 'fizzle', `${name} contrarresta ${displayName(it.card)}.`, { by: pl.id });
         }
@@ -1952,16 +1971,17 @@ function leaveBattlefieldInner(s, owner, perm, to, verb) {
   // 903.9a: si el comandante va al cementerio o al exilio, su dueño PUEDE devolverlo a la zona
   // de mando (los «al morir» se disparan igual). Los golems siempre lo devuelven; a una persona
   // se le pregunta. 903.9b: a la mano o a la biblioteca, se pone en la zona de mando en su lugar.
+  const slot = perm.cmdSlot === 2 ? 2 : 1;
   if (perm.isCommander && !owner.isBot && (to === 'graveyard' || to === 'exile')) {
-    const card = { ...perm.card, isCommanderCard: true };
+    const card = { ...perm.card, isCommanderCard: slot };
     (to === 'graveyard' ? owner.graveyard : owner.exile).push(card);
     pushEvent(s, 'death', `${name} ${verb ? verb + ' y va' : 'va'} ${to === 'graveyard' ? 'al cementerio' : 'al exilio'}. ¿Lo devuelves a la zona de mando?`, { uid: perm.uid, to });
-    owner.pendingChoices = [...(owner.pendingChoices || []), { type: 'commanderZone', uid: perm.uid, from: to, name }];
+    owner.pendingChoices = [...(owner.pendingChoices || []), { type: 'commanderZone', uid: perm.uid, from: to, name, slot }];
     if (to === 'graveyard') fireDies(s, owner, perm);
     return;
   }
   if (perm.isCommander && (to === 'graveyard' || to === 'exile' || to === 'hand' || to === 'library')) {
-    owner.commanderInZone = true;
+    owner[cmdKeys(slot)[2]] = true;
     pushEvent(s, 'death', `${name} ${verb || 'deja el campo'} y vuelve a la zona de mando.`, { uid: perm.uid });
     if (to === 'graveyard') fireDies(s, owner, perm);
     return;

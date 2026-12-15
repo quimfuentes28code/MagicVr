@@ -581,12 +581,12 @@ async function startBotGame(mode, nBots, color, level = 'normal', deckId = null)
     if (virtual.missing) toast(`${virtual.missing} carta${virtual.missing === 1 ? '' : 's'} del mazo no se han encontrado y se quedan fuera.`, 'info');
     // Commander: avisa si el mazo no cumple las reglas de construcción (903.5); se puede jugar igual
     if (mode === 'commander') {
-      const issues = commanderDeckIssues(virtual.cards, virtual.commander);
+      const issues = commanderDeckIssues(virtual.cards, virtual.commander, virtual.partner || null);
       if (issues.length && !confirm('Tu mazo no cumple las reglas de Commander:\n\n• ' + issues.join('\n• ') + '\n\n¿Jugar igualmente (partida informal)?')) return;
     }
   }
   const colors = color === 'random' ? shuffled(COLORS) : Array(nBots).fill(color);
-  const players = [{ id: 'me', name: myName(), virtual: !!virtual, ...(virtual && virtual.commander && mode === 'commander' ? { commander: virtual.commander } : {}) }];
+  const players = [{ id: 'me', name: myName(), virtual: !!virtual, ...(virtual && virtual.commander && mode === 'commander' ? { commander: virtual.commander, commander2: virtual.partner || null } : {}) }];
   for (let i = 0; i < nBots; i++) players.push(botPlayer(i, colors[i % colors.length], mode, level));
   const state = createGame({ mode, players });
   return mountTable(app, new Session({ role: 'local', state, me: 'me' }), { onExit: goPlay, virtual, onEnd: ({ won }) => botGameEnd(won) });

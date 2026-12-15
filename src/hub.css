@@ -34,6 +34,7 @@ html.fx-low .hub-bgimg { animation: none; }
 .coin svg { width: 100%; height: 100%; }
 .hub-gear { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgba(217, 173, 85, .5); background: rgba(0, 0, 0, .35); color: var(--gold-hi); cursor: pointer; }
 .hub-gear svg { width: 22px; height: 22px; }
+.hub-gear.on { background: rgba(217, 173, 85, .28); box-shadow: 0 0 10px rgba(217, 173, 85, .45); }
 
 .hub-main { position: relative; z-index: 2; flex: 1; min-height: 0; overflow: auto; padding: 14px; padding-left: max(14px, env(safe-area-inset-left)); padding-right: max(14px, env(safe-area-inset-right)); }
 
@@ -432,3 +433,9 @@ html.fx-low .hub-bgimg { animation: none; }
   .shop-item .pk { width: 104px; }
   .pko-packwrap { height: 62vh; }
 }
+/* retrato del rival (personaje de Magic) dentro del círculo del camino */
+.hub-node-medal, .hub-stage-medal { overflow: hidden; }
+.hub-face { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; border-radius: 50%; display: block; }
+.hub-node.done .hub-node-medal, .hub-stage.done .hub-stage-medal { box-shadow: 0 0 0 2px #1d5b28, 0 0 0 4px #4fb35f, 0 4px 10px rgba(0, 0, 0, .6); }
+.hub-node.boss .hub-node-medal, .hub-stage.boss .hub-stage-medal { box-shadow: 0 0 0 2px #5c140c, 0 0 0 4px #e0703a, 0 4px 10px rgba(0, 0, 0, .6); }
+.hub-node.locked .hub-face, .hub-stage.locked .hub-face { filter: grayscale(.9) brightness(.7); }

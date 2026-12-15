@@ -7,6 +7,7 @@ import { createVirtualDeck } from './virtualdeck.js';
 import { applyPlaymat } from './playmat.js';
 import { h, clear, append, sheet, toast, burst, floatText, setText } from './dom.js';
 import { cardFace, cardInfo } from './cardview.js';
+import { canPartner, hasPartnerAbility } from '../commanderrules.js';
 import { icon } from './icons.js';
 import { openPicker } from './picker.js';
 import { openCalibrator, applyLayout, updateCardCap, LAYOUT_DEFAULTS } from './calibrate.js';
@@ -238,7 +239,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
   const translator = createTranslator(screen, video);
   // decoración viva en la mesa: se coloca sola con las cartas que ve la cámara
   // jugar sin cámara: tu mazo virtual (mano y biblioteca en pantalla)
-  const vdeck = virtual ? createVirtualDeck({ session, cards: virtual.cards, commander: virtual.commander || null, onPlay: (c) => playRecognized(c) }) : null;
+  const vdeck = virtual ? createVirtualDeck({ session, cards: virtual.cards, commander: virtual.commander || null, partner: virtual.partner || null, onPlay: (c) => playRecognized(c) }) : null;
   if (vdeck) { screen.classList.add('virtual'); mid.append(vdeck.el); }
   const decor = createDiorama(screen, video, { summonRect: () => summon.getBoundingClientRect(), zoom: () => 1 });
   function drawOutline(o) {
@@ -962,7 +963,7 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       const ans = (yes) => { close(); session.dispatch({ t: 'choice', type: 'commanderZone', uid: ch.uid, yes }); };
       close = sheet(h('div', {},
         h('h3', {}, `${ch.name} va ${where}`),
-        h('p', {}, `Es tu comandante: puedes devolverlo a la zona de mando (regla 903.9a) y volver a lanzarlo pagando ${p.commanderTax} de impuesto más. O dejarlo ${where} (por ejemplo, para reanimarlo).`),
+        h('p', {}, `Es tu comandante: puedes devolverlo a la zona de mando (regla 903.9a) y volver a lanzarlo pagando ${ch.slot === 2 ? p.commanderTax2 : p.commanderTax} de impuesto más. O dejarlo ${where} (por ejemplo, para reanimarlo).`),
         h('div', { class: 'actions' },
           h('button', { class: 'act primary', onClick: () => ans(true) }, 'A la zona de mando'),
           h('button', { class: 'act', onClick: () => ans(false) }, `Dejarlo ${where}`),
@@ -1357,8 +1358,15 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
 
   function commandZone(p) {
     if (!p.commander) return h('span', { class: 'big' }, p.id === me() ? '+' : '—');
-    if (!p.commanderInZone) return h('span', { class: 'big' }, '⚔');
-    return [cardFace(p.commander), p.commanderTax ? h('span', { class: 'tax' }, '+' + p.commanderTax) : null];
+    const slots = [[p.commander, p.commanderInZone, p.commanderTax], [p.commander2, p.commanderInZone2, p.commanderTax2]].filter(([c]) => c);
+    const inZone = slots.filter(([, z]) => z);
+    if (!inZone.length) return h('span', { class: 'big' }, '⚔');
+    if (inZone.length === 1) {
+      const [c, , tax] = inZone[0];
+      return [cardFace(c), tax ? h('span', { class: 'tax' }, '+' + tax) : null, slots.length > 1 ? h('span', { class: 'cmd-two' }, '⚔') : null];
+    }
+    // dos comandantes en la zona de mando: uno encima del otro, desplazados
+    return [h('div', { class: 'cmd-pair' }, inZone.map(([c]) => cardFace(c))), h('span', { class: 'tax' }, `+${p.commanderTax}/+${p.commanderTax2}`)];
   }
 
   function permEl(s, perm, owner) {
@@ -1981,9 +1989,9 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       ),
       h('div', { class: 'life-ctl small' }, h('span', {}, 'Contadores de veneno'), b('−', { t: 'poison', target: p.id, delta: -1 }), b('+', { t: 'poison', target: p.id, delta: 1 })),
       s.mode === 'commander' ? h('div', {}, h('h4', {}, 'Daño de comandante recibido'),
-        s.players.filter((o) => o.id !== p.id).map((o) => h('div', { class: 'life-ctl small' },
-          h('span', {}, `${o.name}: ${p.cmdDamage[o.id] || 0}/21`),
-          b('−', { t: 'cmdDamage', target: p.id, from: o.id, delta: -1 }), b('+', { t: 'cmdDamage', target: p.id, from: o.id, delta: 1 })))) : null,
+        s.players.filter((o) => o.id !== p.id).flatMap((o) => (o.commander2 ? [[o.id, o.commander], [o.id + '#2', o.commander2]] : [[o.id, null]]).map(([key, c]) => h('div', { class: 'life-ctl small' },
+          h('span', {}, `${o.name}${c ? ' · ' + displayName(c) : ''}: ${p.cmdDamage[key] || 0}/21`),
+          b('−', { t: 'cmdDamage', target: p.id, from: key, delta: -1 }), b('+', { t: 'cmdDamage', target: p.id, from: key, delta: 1 }))))) : null,
       h('p', { class: 'muted' }, 'Ajusta las vidas cuando un hechizo haga daño directo a un jugador o te haga ganar vidas.'),
       h('button', { class: 'act primary', onClick: () => close() }, 'Hecho'),
     ));
@@ -2061,7 +2069,8 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
 
   function commandAction(p) {
     if (p.id !== me()) {
-      if (p.commander) sheet(cardInfo(p.commander, h('p', { class: 'muted' }, `Comandante de ${p.name}.`)));
+      if (p.commander2) sheet(h('div', {}, h('h3', {}, `Comandantes de ${p.name}`), [p.commander, p.commander2].map((c) => cardInfo(c))));
+      else if (p.commander) sheet(cardInfo(p.commander, h('p', { class: 'muted' }, `Comandante de ${p.name}.`)));
       return;
     }
     if (!p.commander) {
@@ -2079,12 +2088,24 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       ));
       return;
     }
-    if (!p.commanderInZone) { toast('Tu comandante ya está en el campo de batalla.'); return; }
+    // Partner y similares: se puede añadir un segundo comandante que forme pareja con el primero.
+    const addPartner = !p.commander2 && hasPartnerAbility(p.commander) && S().turn <= 1
+      ? h('button', { class: 'act', onClick: () => { close(); openPicker((card) => session.dispatch({ t: 'setCommander', card, slot: 2 }), {
+        title: 'Segundo comandante', confirmLabel: 'Este es mi segundo comandante', showLands: false,
+        filter: (c) => (canPartner(p.commander, c) ? null : `No puede ir con ${displayName(p.commander)}: los dos necesitan Partner (o una de sus variantes compatibles).`),
+      }); } }, 'Añadir segundo comandante (Partner)')
+      : null;
+    const slots = [[p.commander, p.commanderInZone, p.commanderTax, 1], [p.commander2, p.commanderInZone2, p.commanderTax2, 2]].filter(([c]) => c);
+    const ready = slots.filter(([, z]) => z);
+    if (!ready.length) { toast(slots.length > 1 ? 'Tus dos comandantes están en el campo de batalla.' : 'Tu comandante ya está en el campo de batalla.'); return; }
     let close;
-    close = sheet(cardInfo(p.commander, [
-      h('p', {}, `Coste: ${p.commander.manaCost}${p.commanderTax ? ` + ${p.commanderTax} de impuesto de comandante` : ''}.`),
-      h('button', { class: 'act primary', onClick: () => { close(); session.dispatch({ t: 'castCommander' }); } }, 'Lanzar comandante'),
-    ]));
+    const castBtn = ([c, , tax, slot]) => [
+      h('p', {}, `${displayName(c)} — coste: ${c.manaCost}${tax ? ` + ${tax} de impuesto de comandante` : ''}.`),
+      h('button', { class: 'act primary', onClick: () => { close(); session.dispatch({ t: 'castCommander', slot }); } }, slots.length > 1 ? `Lanzar ${displayName(c)}` : 'Lanzar comandante'),
+    ];
+    close = ready.length === 1
+      ? sheet(cardInfo(ready[0][0], [...castBtn(ready[0]), addPartner]))
+      : sheet(h('div', {}, h('h3', {}, 'Tus comandantes'), ready.map((r) => cardInfo(r[0], castBtn(r)))));
   }
 
   function illegalSheet(e) {

@@ -65,6 +65,7 @@ for p in pruebas:
     if p == "girar": cabeza(gy=40)
     elif p == "inclinar": cabeza(gz=25)
     elif p == "arriba": cabeza(gx=-30); camara((0.0, -1.2, 0.62), (0, 0, 0.84))
+    elif p == "ojosCerca": camara((0, -0.7, 0.93), (0, 0, 0.92))
     elif p == "guinoI": sk["eyeBlinkLeft"].value = 1.0; camara((0, -0.7, 0.93), (0, 0, 0.92))
     elif p == "guinoD": sk["eyeBlinkRight"].value = 1.0; camara((0, -0.7, 0.93), (0, 0, 0.92))
     elif p == "cuelloGirar": cabeza(gy=45); camara((0.55, -0.75, 0.80), (0, -0.02, 0.77), 85)

@@ -151,7 +151,7 @@ export function creatorView() {
 function chatBanner() {
   return h('button', { class: 'dc-chatbanner', onClick: () => openChat() },
     h('span', { class: 'dc-ico' }, '💬'),
-    h('span', {}, h('b', {}, 'Asistente de mazos'), h('small', {}, 'Pídeselo con tus palabras: «hazme un mazo azul y blanco, lo más guarro posible». Funciona sin internet.')));
+    h('span', {}, h('b', {}, 'Asistente de mazos'), h('small', {}, 'Pídeselo con tus palabras: «hazme un mazo azul y blanco, lo más guarro posible». Con internet lo monta la IA; sin internet, el asistente de la app.')));
 }
 
 let chat = null; // { mem, log: [{ who, lines, deck, cards, chips, saved }] }
@@ -174,7 +174,7 @@ function generalCtx() {
 
 export function openChat() {
   editingDeck = null;
-  if (!chat) chat = { mem: newChat(mode), log: [{ who: 'bot', lines: ['¡Hola! Soy tu asistente de mazos. Dime qué mazo quieres y lo monto con las cartas de tu colección, sin internet.', 'Por ejemplo: «Hazme un mazo azul y blanco, lo más guarro posible», «Un Commander con fichas» o «¿Qué comandantes tengo?». Escribe «ayuda» para ver todo lo que entiendo.'], chips: SUGGESTIONS }] };
+  if (!chat) chat = { mem: newChat(mode), log: [{ who: 'bot', lines: ['¡Hola! Soy tu asistente de mazos. Dime qué mazo quieres y la IA lo monta con las cartas de tu colección (tarda 1 minuto o más; sin internet lo hago yo al momento).', 'Por ejemplo: «Hazme un mazo azul y blanco, lo más guarro posible», «Un Commander con fichas» o «¿Qué comandantes tengo?». Escribe «ayuda» para ver todo lo que entiendo.'], chips: SUGGESTIONS }] };
   chat.mem.mode = chat.mem.mode || mode;
   const list = h('div', { class: 'dc-chatlog' });
   const input = h('input', { class: 'field-input dc-chatin', placeholder: 'Escribe lo que quieres…', maxLength: 300, enterKeyHint: 'send' });
@@ -195,6 +195,8 @@ export function openChat() {
     Object.assign(wait, res, { wait: false, q: text });
     // lo que el asistente no entiende se lo pregunta a la IA (con tu colección)
     if (res.askAi && reviewEnabled() && navigator.onLine !== false) return askAi(text, wait, res.candidates, res.candidateNames);
+    // si pides un mazo nuevo, lo monta la IA directamente (el del asistente queda de reserva)
+    if (res.deck && !res.steps && !res.save && !res.deck.ai && reviewEnabled() && navigator.onLine !== false) return aiBuild(res.deck, wait);
     if (res.steps && res.deck) { paint(); setTimeout(() => stepMode(res.deck, optsOf(res.deck), () => openChat(), chat.mem.seed), 700); return; }
     if (res.save && res.deck) {
       const deck = saveAuto(res.deck, chatDeckName(res.deck), false, true);
@@ -208,7 +210,7 @@ export function openChat() {
   const askAi = async (question, msg, candidates = msg.candidates || [], candidateNames = msg.candidateNames || []) => {
     const local = { lines: msg.lines, cards: msg.cards, chips: msg.chips };
     Object.assign(msg, { wait: true, askAi: false, chips: null, cards: null, sources: null, candidates, candidateNames,
-      lines: ['🧠 La IA está consultando datos de la comunidad y estudiando tu colección… (puede tardar hasta un minuto)'] });
+      lines: ['🧠 Consultando la IA… Puede tardar 1 minuto o más: está mirando datos de la comunidad y tu colección.'] });
     paint();
     try {
       const lib = L.reload();
@@ -231,10 +233,13 @@ export function openChat() {
     paint();
   };
   // la IA monta el mazo con lo que has pedido en la conversación
-  const aiBuild = async (base) => {
+  const aiBuild = async (base, msg = null) => {
     const asked = chat.log.filter((m) => m.who === 'me').slice(-3).map((m) => m.lines[0]).join(' · ');
-    const wait = { who: 'bot', lines: ['La IA está montando el mazo con tus cartas… (puede tardar hasta un minuto)'], wait: true };
-    chat.log.push(wait);
+    const local = msg ? { deck: msg.deck, lines: msg.lines, chips: msg.chips, cards: msg.cards } : null;
+    const wait = msg || { who: 'bot' };
+    Object.assign(wait, { wait: true, deck: null, chips: null, cards: null,
+      lines: ['🧠 Consultando la IA… Puede tardar 1 minuto o más: está montando el mazo con las cartas de tu colección.'] });
+    if (!msg) chat.log.push(wait);
     paint();
     try {
       const { deck } = await aiBuildDeck(base, myPool(), asked);
@@ -246,7 +251,9 @@ export function openChat() {
         ...(deck.aiTips || []).slice(0, 2).map((t) => '• ' + t),
       ].filter(Boolean), chips: ['Carta a carta', 'Guárdalo'] });
     } catch (e) {
-      Object.assign(wait, { wait: false, lines: ['⚠ ' + (e.message || 'La IA no ha podido montar el mazo.'), 'El mazo del asistente sigue ahí arriba: puedes guardarlo igual.'] });
+      Object.assign(wait, local
+        ? { wait: false, ...local, lines: ['⚠ ' + (e.message || 'La IA no ha podido montar el mazo.') + ' Te dejo el mazo que calcula la app (puedes pulsar «Que la IA lo monte» para reintentarlo):', ...local.lines] }
+        : { wait: false, lines: ['⚠ ' + (e.message || 'La IA no ha podido montar el mazo.'), 'El mazo del asistente sigue ahí arriba: puedes guardarlo igual.'] });
     }
     paint();
   };

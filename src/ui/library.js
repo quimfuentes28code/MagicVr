@@ -9,7 +9,7 @@ import { openPicker } from './picker.js';
 import { startCamera, stopCamera, cameraSupported, cameraErrorText } from '../camera.js';
 import { CardWatcher, preloadVision } from '../vision.js';
 import { displayName } from '../engine/game.js';
-import { cardByOracle, loadTokenDb, searchTokens } from '../carddb.js';
+import { cardByOracle, cardByName, loadTokenDb, searchTokens } from '../carddb.js';
 import { lockOrientation, isPortrait } from '../orientation.js';
 import { sfx } from './sfx.js';
 import { buzz } from '../native.js';
@@ -23,7 +23,7 @@ import { SORTS, TYPES, COLORS, CMCS, PRICES, emptyFilter, activeCount, applyFilt
 import { typeEs } from '../translate.js';
 import { progressOf, normProgress } from '../progress.js';
 import { snapshot, removals, appendLog, restore } from '../removedlog.js';
-import { commanderDeckIssues, canPartner } from '../commanderrules.js';
+import { commanderDeckReport, canPartner, canBeCommander } from '../commanderrules.js';
 import { startRescan, claim, unclaim, missingOf as rescanMissing, summary as rescanSummary, removeMissing } from '../rescan.js';
 
 const KEY = 'mtgvr-library';
@@ -192,7 +192,13 @@ let goBack = null;
 let shell = null; // (titulo, onBack, ...hijos) => pantalla
 
 /** Abre la biblioteca. mount(el) pinta una pantalla; back vuelve al menú. */
-export function openLibrary({ app, subScreen, onBack, tab = 'decks', kind = null }) {
+export function openLibrary({ app, subScreen, onBack, tab = 'decks', kind = null, deckId = null, fix = false }) {
+  if (deckId) {
+    root = app; goBack = onBack; shell = subScreen; lib = load(); curTab = 'decks';
+    deckScreen(deckId);
+    if (fix) { const d = lib.decks.find((x) => x.id === deckId); if (d) fixSheet(d); }
+    return;
+  }
   if (kind) { collKind = kind; collPage = 0; selKey = null; try { sessionStorage.setItem(KIND_KEY, kind); } catch { /* */ } }
   root = app;
   goBack = onBack;
@@ -1017,10 +1023,93 @@ function scanScreen({ deckId = null, collection = false, portrait = null, rescan
 function commanderCheck(deck) {
   const v = virtualDeckOf(deck.id);
   if (!v || v.missing) return null;
-  const issues = commanderDeckIssues(v.cards, v.commander, v.partner);
-  return issues.length
-    ? h('div', { class: 'cmd-rules bad' }, h('b', {}, '⚠ No cumple las reglas de Commander'), h('ul', {}, issues.map((x) => h('li', {}, x))))
+  const rep = commanderDeckReport(v.cards, v.commander, v.partner);
+  return rep.length
+    ? h('div', { class: 'cmd-rules bad' },
+      h('div', { class: 'cmd-rules-head' }, h('b', {}, '⚠ No cumple las reglas de Commander'),
+        h('button', { class: 'act small primary', onClick: () => fixSheet(deck) }, '🔧 Arreglar el mazo')),
+      h('ul', {}, rep.map((x) => h('li', {}, x.text))),
+      h('p', { class: 'muted' }, 'Puedes jugarlo igual en partidas informales; para que sea legal, toca «Arreglar el mazo» y te digo qué cambiar.'))
     : h('div', { class: 'cmd-rules ok' }, '✔ Mazo legal en Commander: 100 cartas, una copia de cada y todo dentro de la identidad de color.');
+}
+
+const BASIC_OF = { W: 'Plains', U: 'Island', B: 'Swamp', R: 'Mountain', G: 'Forest' };
+const keysNamed = (deck, name) => Object.keys(deck.cards).filter((k) => deck.cards[k].name === name);
+const shownName = (deck, name) => { const k = keysNamed(deck, name)[0]; return k ? entryName(deck.cards[k]) : name; };
+
+/** Hoja «Arreglar el mazo»: cada problema con lo que hay que cambiar y un botón para hacerlo. */
+function fixSheet(deckRef) {
+  // siempre el mazo actual (la biblioteca se recarga al repintar)
+  const deck = lib.decks.find((d) => d.id === deckRef.id);
+  if (!deck) return;
+  const v = virtualDeckOf(deck.id);
+  if (!v) return;
+  const rep = commanderDeckReport(v.cards, v.commander, v.partner);
+  let close;
+  const done = (fn, msg) => () => {
+    fn(); save(); close(); deckScreen(deck.id);
+    const left = commanderDeckReport(...(() => { const w = virtualDeckOf(deck.id); return [w.cards, w.commander, w.partner]; })());
+    if (left.length) fixSheet(deck); else toast('✔ ¡Mazo legal en Commander!', 'info');
+    if (msg) toast(msg, 'info');
+  };
+  const drop = (name) => {
+    for (const k of keysNamed(deck, name)) {
+      delete deck.cards[k];
+      if (deck.partner === k) deck.partner = null;
+      if (deck.commander === k) { deck.commander = deck.partner || null; deck.partner = null; }
+    }
+  };
+  const keepOne = (name) => {
+    const ks = keysNamed(deck, name);
+    const keep = ks.includes(deck.commander) ? deck.commander : ks.includes(deck.partner) ? deck.partner : ks[0];
+    for (const k of ks) { if (k === keep) deck.cards[k].n = 1; else delete deck.cards[k]; }
+  };
+  const ident = [...new Set([...(v.commander?.colorIdentity || []), ...(v.partner?.colorIdentity || [])])];
+  const basicsIn = () => Object.entries(deck.cards).filter(([, e]) => /\bBasic\b/.test(e.type || ''));
+  const addBasics = (n) => {
+    const names = ident.length ? ident.map((c) => BASIC_OF[c]) : ['Wastes'];
+    for (let i = 0; i < n; i++) {
+      const card = cardByName(names[i % names.length]);
+      if (card) { const k = addTo(deck.cards, card); syncCollection(deck, k); }
+    }
+  };
+  const removeBasics = (n) => {
+    for (let i = 0; i < n; i++) {
+      const b = basicsIn().sort((a, c) => c[1].n - a[1].n)[0];
+      if (!b) return;
+      b[1].n -= 1;
+      if (b[1].n <= 0) delete deck.cards[b[0]];
+    }
+  };
+  const legends = Object.entries(deck.cards).filter(([k, e]) => k !== deck.commander && canBeCommander(cardOfEntry(e))).slice(0, 12);
+  const cardRow = (name, label, fn) => h('div', { class: 'fix-row' },
+    h('button', { class: 'fix-name', onClick: () => { const k = keysNamed(deck, name)[0]; if (k) { close(); entrySheet(deck, k); } } }, shownName(deck, name)),
+    h('button', { class: 'act small', onClick: done(fn) }, label));
+  const block = (x) => {
+    const head = h('p', { class: 'fix-what' }, x.text);
+    if (x.kind === 'nocmd' || (x.kind === 'cmd' && x.cards[0] === v.commander?.name)) {
+      return [head, h('p', { class: 'muted' }, 'Elige otro comandante del mazo:'),
+        legends.length ? h('div', { class: 'row-btns' }, legends.map(([k, e]) => h('button', { class: 'act small', onClick: done(() => { deck.commander = k; deck.partner = null; }) }, entryName(e))))
+          : h('p', { class: 'muted' }, 'No hay ninguna criatura legendaria en el mazo: añade una con «Añadir buscando».')];
+    }
+    if (x.kind === 'size') {
+      const n = Math.abs(x.n);
+      return [head, x.n < 0
+        ? h('div', { class: 'row-btns' }, h('button', { class: 'act small primary', onClick: done(() => addBasics(n), `Añadidas ${n} tierras básicas.`) }, `Añadir ${n} tierra${n === 1 ? '' : 's'} básica${n === 1 ? '' : 's'} de tus colores`))
+        : h('div', {}, h('p', { class: 'muted' }, `Quita ${n} carta${n === 1 ? '' : 's'}: toca la que quieras sacar en la lista del mazo y pulsa «−1». O, si te sobran tierras:`),
+          basicsIn().reduce((a, [, e]) => a + e.n, 0) >= n ? h('button', { class: 'act small', onClick: done(() => removeBasics(n), `Quitadas ${n} tierras básicas.`) }, `Quitar ${n} tierra${n === 1 ? '' : 's'} básica${n === 1 ? '' : 's'}`) : null)];
+    }
+    if (x.kind === 'dup') return [head, x.cards.map((n) => cardRow(n, 'Dejar 1 copia', () => keepOne(n)))];
+    if (x.kind === 'pair') return [head, cardRow(x.cards[0], 'Quitar de segundo comandante', () => { deck.partner = null; })];
+    const why = x.kind === 'banned' ? 'Está prohibida en Commander' : x.kind === 'color' ? 'No es de los colores de tu comandante' : '';
+    return [head, why ? h('p', { class: 'muted' }, why + ': sácala del mazo y pon otra en su lugar (o una tierra básica).') : null,
+      x.cards.map((n) => cardRow(n, 'Quitar del mazo', () => drop(n)))];
+  };
+  close = sheet(h('div', { class: 'fix-sheet' },
+    h('h3', {}, '🔧 Arreglar el mazo para Commander'),
+    rep.length ? rep.map((x) => h('div', { class: 'fix-block' }, block(x))) : h('p', {}, '✔ El mazo ya cumple las reglas.'),
+    h('p', { class: 'muted' }, 'Toca el nombre de una carta para verla. Después de quitar cartas, te faltarán: añade otras con «Añadir buscando» o con el botón de tierras básicas.'),
+    h('button', { class: 'act', onClick: () => close() }, 'Cerrar')));
 }
 
 /** Un mazo guardado listo para jugarlo en virtual: una carta por copia y el comandante aparte. */

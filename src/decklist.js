@@ -24,7 +24,7 @@ export function shuffle(a, rnd = Math.random) {
 export function libraryOf(deck) {
   const out = [];
   for (const [k, e] of Object.entries(deck.cards)) {
-    if (k === deck.commander) continue;
+    if (k === deck.commander || (deck.commander && k === deck.partner)) continue;
     for (let i = 0; i < e.n; i++) out.push({ k, e });
   }
   return out;

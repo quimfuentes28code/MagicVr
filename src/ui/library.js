@@ -23,7 +23,7 @@ import { SORTS, TYPES, COLORS, CMCS, PRICES, emptyFilter, activeCount, applyFilt
 import { typeEs } from '../translate.js';
 import { progressOf, normProgress } from '../progress.js';
 import { snapshot, removals, appendLog, restore } from '../removedlog.js';
-import { commanderDeckIssues } from '../commanderrules.js';
+import { commanderDeckIssues, canPartner } from '../commanderrules.js';
 import { startRescan, claim, unclaim, missingOf as rescanMissing, summary as rescanSummary, removeMissing } from '../rescan.js';
 
 const KEY = 'mtgvr-library';
@@ -126,7 +126,7 @@ function addTo(store, card, n = 1, foil = false) {
 const countOf = (store) => Object.values(store).reduce((a, e) => a + e.n, 0);
 
 function newDeck(name = 'Mazo nuevo', format = '1v1') {
-  const d = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, format, cards: {}, commander: null, created: Date.now() };
+  const d = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, format, cards: {}, commander: null, partner: null, created: Date.now() };
   lib.decks.unshift(d);
   save();
   return d;
@@ -272,14 +272,15 @@ function deckScreen(id) {
   const groups = new Map();
   const entries = Object.entries(deck.cards).sort((a, b) => a[1].cmc - b[1].cmc || entryName(a[1]).localeCompare(entryName(b[1])));
   for (const [k, e] of entries) {
-    if (k === deck.commander) continue;
+    if (k === deck.commander || k === deck.partner) continue;
     const g = groupOf(e);
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push([k, e]);
   }
   const order = [...TYPE_GROUPS.map(([g]) => g), 'Otras'];
   const cmd = deck.commander && deck.cards[deck.commander];
-  const deckOrder = [...(cmd ? [deck.commander] : []), ...order.filter((g) => groups.has(g)).flatMap((g) => groups.get(g).map(([k]) => k))];
+  const partner = cmd && deck.partner && deck.cards[deck.partner];
+  const deckOrder = [...(cmd ? [deck.commander] : []), ...(partner ? [deck.partner] : []), ...order.filter((g) => groups.has(g)).flatMap((g) => groups.get(g).map(([k]) => k))];
   const name = h('input', { class: 'field-input lib-name', value: deck.name, maxLength: 40, onChange: (ev) => { deck.name = ev.target.value.trim() || deck.name; save(); } });
   const body = h('div', { class: 'deck-view parchment' },
     h('div', { class: 'lib-head' },
@@ -299,7 +300,9 @@ function deckScreen(id) {
       h('button', { class: 'gem small bronze', onClick: () => deckOptions(deck) }, icon('gear'), 'Opciones'),
       n ? sizeControl() : null),
     deck.format === 'commander' ? commanderCheck(deck) : null,
-    cmd ? [h('h3', { class: 'lib-group' }, 'Comandante'), h('div', { class: 'deck-grid' }, cardTile(cmd, () => entrySheet(deck, deck.commander, deckOrder), h('span', { class: 'lib-crown' }, icon('crown'))))] : null,
+    cmd ? [h('h3', { class: 'lib-group' }, partner ? 'Comandantes' : 'Comandante'), h('div', { class: 'deck-grid' },
+      cardTile(cmd, () => entrySheet(deck, deck.commander, deckOrder), h('span', { class: 'lib-crown' }, icon('crown'))),
+      partner ? cardTile(partner, () => entrySheet(deck, deck.partner, deckOrder), h('span', { class: 'lib-crown' }, icon('crown'))) : null)] : null,
     order.filter((g) => groups.has(g)).map((g) => [
       h('h3', { class: 'lib-group' }, `${g} (${groups.get(g).reduce((a, [, e]) => a + e.n, 0)})`),
       h('div', { class: 'deck-grid' }, groups.get(g).map(([k, e]) => cardTile(e, () => entrySheet(deck, k, deckOrder)))),
@@ -312,7 +315,7 @@ function deckOptions(deck) {
   const close = sheet(h('div', {},
     h('h3', {}, deck.name),
     h('div', { class: 'actions' },
-      h('button', { class: 'act', onClick: () => { deck.format = deck.format === 'commander' ? '1v1' : 'commander'; if (deck.format !== 'commander') deck.commander = null; save(); close(); deckScreen(deck.id); } },
+      h('button', { class: 'act', onClick: () => { deck.format = deck.format === 'commander' ? '1v1' : 'commander'; if (deck.format !== 'commander') { deck.commander = null; deck.partner = null; } save(); close(); deckScreen(deck.id); } },
         deck.format === 'commander' ? 'Cambiar a Modern (60 cartas)' : 'Cambiar a Commander (100 cartas)'),
       h('button', { class: 'act', onClick: () => { const copy = JSON.parse(JSON.stringify(deck)); copy.id = Date.now().toString(36); copy.name = deck.name + ' (copia)'; lib.decks.unshift(copy); save(); close(); deckScreen(copy.id); } }, 'Duplicar mazo'),
       h('button', { class: 'act', onClick: () => { close(); exportDeck(deck); } }, 'Copiar lista de cartas'),
@@ -320,7 +323,7 @@ function deckOptions(deck) {
 }
 
 function exportDeck(deck) {
-  const lines = Object.entries(deck.cards).map(([k, e]) => `${e.n} ${e.name}${k === deck.commander ? ' *CMDR*' : ''}`);
+  const lines = Object.entries(deck.cards).map(([k, e]) => `${e.n} ${e.name}${k === deck.commander || k === deck.partner ? ' *CMDR*' : ''}`);
   const text = lines.join('\n');
   (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject())
     .then(() => toast('Lista copiada: puedes pegarla en Moxfield, Archidekt…'))
@@ -338,15 +341,20 @@ function entrySheet(deck, k, keys = null) {
     render: (key, rerender) => {
       const e = deck.cards[key];
       const card = cardOfEntry(e);
-      const canCmd = deck.format === 'commander' && e.legendary && e.creature;
+      const canCmd = deck.format === 'commander' && e.legendary && e.creature && key !== deck.partner;
+      // Partner y variantes: un segundo comandante que forme pareja con el primero (702.124)
+      const first = deck.commander && deck.cards[deck.commander] && cardOfEntry(deck.cards[deck.commander]);
+      const canPair = deck.format === 'commander' && key !== deck.commander && first && card && canPartner(first, card);
+      const drop = () => { if (deck.partner === key) deck.partner = null; if (deck.commander === key) { deck.commander = deck.partner || null; deck.partner = null; } };
       const act = (fn) => () => { fn(); changed = true; save(); rerender(); };
       return { card, entry: e, extra: [
-        h('p', { class: 'muted' }, `En este mazo: ${e.n} ${e.n === 1 ? 'copia' : 'copias'}.` + (key === deck.commander ? ' Es tu comandante.' : '')),
+        h('p', { class: 'muted' }, `En este mazo: ${e.n} ${e.n === 1 ? 'copia' : 'copias'}.` + (key === deck.commander ? ' Es tu comandante.' : key === deck.partner ? ' Es tu segundo comandante.' : '')),
         h('div', { class: 'row-btns' },
-          h('button', { class: 'act', onClick: act(() => { e.n -= 1; if (e.n <= 0) { delete deck.cards[key]; if (deck.commander === key) deck.commander = null; } }) }, '−1'),
+          h('button', { class: 'act', onClick: act(() => { e.n -= 1; if (e.n <= 0) { delete deck.cards[key]; drop(); } }) }, '−1'),
           h('button', { class: 'act', onClick: act(() => { e.n += 1; syncCollection(deck, key); }) }, '+1'),
-          canCmd ? h('button', { class: 'act primary', onClick: act(() => { deck.commander = deck.commander === key ? null : key; }) }, deck.commander === key ? 'Quitar de comandante' : 'Hacer comandante') : null,
-          h('button', { class: 'act danger', onClick: act(() => { delete deck.cards[key]; if (deck.commander === key) deck.commander = null; }) }, 'Quitar del mazo')),
+          canCmd ? h('button', { class: 'act primary', onClick: act(() => { if (deck.commander === key) drop(); else { deck.commander = key; if (deck.partner && !canPartner(card, cardOfEntry(deck.cards[deck.partner]) || null)) deck.partner = null; } }) }, deck.commander === key ? 'Quitar de comandante' : 'Hacer comandante') : null,
+          canPair ? h('button', { class: 'act primary', onClick: act(() => { deck.partner = deck.partner === key ? null : key; }) }, deck.partner === key ? 'Quitar de segundo comandante' : 'Hacer segundo comandante (Partner)') : null,
+          h('button', { class: 'act danger', onClick: act(() => { delete deck.cards[key]; drop(); }) }, 'Quitar del mazo')),
       ] };
     },
   });
@@ -1009,7 +1017,7 @@ function scanScreen({ deckId = null, collection = false, portrait = null, rescan
 function commanderCheck(deck) {
   const v = virtualDeckOf(deck.id);
   if (!v || v.missing) return null;
-  const issues = commanderDeckIssues(v.cards, v.commander);
+  const issues = commanderDeckIssues(v.cards, v.commander, v.partner);
   return issues.length
     ? h('div', { class: 'cmd-rules bad' }, h('b', {}, '⚠ No cumple las reglas de Commander'), h('ul', {}, issues.map((x) => h('li', {}, x))))
     : h('div', { class: 'cmd-rules ok' }, '✔ Mazo legal en Commander: 100 cartas, una copia de cada y todo dentro de la identidad de color.');
@@ -1020,14 +1028,15 @@ export function virtualDeckOf(id) {
   const deck = (lib.decks || []).find((d) => d.id === id);
   if (!deck) return null;
   const cards = [];
-  let commander = null, missing = 0;
+  let commander = null, partner = null, missing = 0;
   for (const [k, e] of Object.entries(deck.cards)) {
     const card = cardOfEntry(e);
     if (!card) { missing += e.n; continue; }
     if (k === deck.commander) { commander = card; if (e.n > 1) for (let i = 1; i < e.n; i++) cards.push(card); continue; }
+    if (deck.commander && k === deck.partner) { partner = card; if (e.n > 1) for (let i = 1; i < e.n; i++) cards.push(card); continue; }
     for (let i = 0; i < e.n; i++) cards.push(card);
   }
-  return { id: deck.id, name: deck.name, format: deck.format, cards, commander, missing };
+  return { id: deck.id, name: deck.name, format: deck.format, cards, commander, partner, missing };
 }
 export const savedDecks = () => (lib.decks || []).map((d) => ({ id: d.id, name: d.name, format: d.format, n: Object.values(d.cards).reduce((a, e) => a + e.n, 0) }));
 

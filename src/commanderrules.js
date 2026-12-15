@@ -57,35 +57,44 @@ export function canPartner(a, b) {
 }
 
 /**
- * cards: las cartas del mazo SIN los comandantes (una entrada por copia).
- * partner: el segundo comandante, si lo hay.
- * Devuelve una lista de problemas en español (vacía si el mazo es legal).
+ * Informe estructurado: [{ kind, text, cards: [nombres en inglés] , n? }] para poder
+ * arreglar cada problema desde la interfaz. kind: 'nocmd' | 'cmd' | 'pair' | 'size' | 'dup' | 'color' | 'banned'.
+ * cards: las cartas del mazo SIN los comandantes (una entrada por copia). partner: el segundo, si lo hay.
  */
-export function commanderDeckIssues(cards, commander, partner = null) {
+export function commanderDeckReport(cards, commander, partner = null) {
   const out = [];
-  if (!commander) return ['Falta el comandante: elige una criatura legendaria del mazo como comandante.'];
+  if (!commander) return [{ kind: 'nocmd', text: 'Falta el comandante: elige una criatura legendaria del mazo como comandante.', cards: [] }];
   const okCmd = (c) => canBeCommander(c) || (partner && isBackground(c) && canPartner(commander, partner));
   for (const c of partner ? [commander, partner] : [commander]) {
-    if (!okCmd(c)) out.push(`${nameOf(c)} no puede ser comandante: tiene que ser una criatura legendaria.`);
-    if (c.commanderLegal === false) out.push(`${nameOf(c)} está prohibida en Commander.`);
+    if (!okCmd(c)) out.push({ kind: 'cmd', text: `${nameOf(c)} no puede ser comandante: tiene que ser una criatura legendaria.`, cards: [c.name] });
+    if (c.commanderLegal === false) out.push({ kind: 'cmd', text: `${nameOf(c)} está prohibida en Commander.`, cards: [c.name] });
   }
-  if (partner && !canPartner(commander, partner)) out.push(`${nameOf(commander)} y ${nameOf(partner)} no pueden ir juntos: para tener dos comandantes los dos necesitan Partner (o Partner with el uno del otro, Friends forever, Choose a Background con un Trasfondo, o Doctor's companion con un Doctor).`);
+  if (partner && !canPartner(commander, partner)) out.push({ kind: 'pair', text: `${nameOf(commander)} y ${nameOf(partner)} no pueden ir juntos: para tener dos comandantes los dos necesitan Partner (o Partner with el uno del otro, Friends forever, Choose a Background con un Trasfondo, o Doctor's companion con un Doctor).`, cards: [partner.name] });
   const total = cards.length + (partner ? 2 : 1);
-  if (total !== 100) out.push(`El mazo tiene ${total} cartas contando ${partner ? 'los comandantes' : 'el comandante'}: en Commander son exactamente 100.`);
   const ident = new Set([...identity(commander), ...(partner ? identity(partner) : [])]);
   const count = new Map();
+  const shown = new Map();
   const offColor = [];
   const banned = [];
   for (const c of cards) {
     if (!c) continue;
+    shown.set(c.name, nameOf(c));
     if (!isBasic(c) && !anyNumber(c)) count.set(c.name, (count.get(c.name) || 0) + 1);
     if (c.name === commander.name || (partner && c.name === partner.name)) count.set(c.name, (count.get(c.name) || 0) + 1);
-    if (identity(c).some((x) => !ident.has(x)) && !offColor.includes(nameOf(c))) offColor.push(nameOf(c));
-    if (c.commanderLegal === false && !banned.includes(nameOf(c))) banned.push(nameOf(c));
+    if (identity(c).some((x) => !ident.has(x)) && !offColor.includes(c.name)) offColor.push(c.name);
+    if (c.commanderLegal === false && !banned.includes(c.name)) banned.push(c.name);
   }
-  const dup = [...count.entries()].filter(([, n]) => n > 1).map(([n, k]) => `${n} (×${k})`);
-  if (dup.length) out.push(`Sólo se permite una copia de cada carta (salvo tierras básicas). Repetidas: ${dup.slice(0, 8).join(', ')}${dup.length > 8 ? '…' : ''}.`);
-  if (offColor.length) out.push(`Fuera de la identidad de color de ${nameOf(commander)}${partner ? ' y ' + nameOf(partner) : ''} (${[...ident].join('') || 'incolora'}): ${offColor.slice(0, 8).join(', ')}${offColor.length > 8 ? '…' : ''}.`);
-  if (banned.length) out.push(`Prohibidas en Commander: ${banned.slice(0, 8).join(', ')}.`);
+  const list = (names) => names.slice(0, 8).map((n) => shown.get(n) || n).join(', ') + (names.length > 8 ? '…' : '');
+  const dups = [...count.entries()].filter(([, n]) => n > 1);
+  if (dups.length) out.push({ kind: 'dup', text: `Sólo se permite una copia de cada carta (salvo tierras básicas). Repetidas: ${dups.slice(0, 8).map(([n, k]) => `${shown.get(n) || n} (×${k})`).join(', ')}${dups.length > 8 ? '…' : ''}.`, cards: dups.map(([n]) => n) });
+  if (offColor.length) out.push({ kind: 'color', text: `Fuera de la identidad de color de ${nameOf(commander)}${partner ? ' y ' + nameOf(partner) : ''} (${[...ident].join('') || 'incolora'}): ${list(offColor)}.`, cards: offColor });
+  if (banned.length) out.push({ kind: 'banned', text: `Prohibidas en Commander: ${list(banned)}.`, cards: banned });
+  const d = Math.abs(total - 100);
+  if (total !== 100) out.push({ kind: 'size', n: total - 100, text: `El mazo tiene ${total} cartas contando ${partner ? 'los comandantes' : 'el comandante'}: en Commander son exactamente 100 (${total > 100 ? (d === 1 ? 'sobra 1' : `sobran ${d}`) : (d === 1 ? 'falta 1' : `faltan ${d}`)}).`, cards: [] });
   return out;
+}
+
+/** Lo mismo, como lista de frases en español (vacía si el mazo es legal). */
+export function commanderDeckIssues(cards, commander, partner = null) {
+  return commanderDeckReport(cards, commander, partner).map((x) => x.text);
 }

@@ -571,6 +571,24 @@ function botSetup(mode, preDeck = null) {
   render();
 }
 
+/** Aviso de mazo no legal en Commander: arreglarlo, jugar igualmente o cancelar. */
+function commanderWarning(issues) {
+  return new Promise((resolve) => {
+    let answer = null;
+    let close;
+    const pick = (v) => () => { answer = v; close(); };
+    close = sheet(h('div', { class: 'cmd-warn' },
+      h('h3', {}, '⚠ Tu mazo no cumple las reglas de Commander'),
+      h('ul', {}, issues.map((x) => h('li', {}, x))),
+      h('p', { class: 'muted' }, 'Puedes arreglarlo ahora (te digo qué cambiar, carta por carta) o jugar igualmente una partida informal.'),
+      h('div', { class: 'row-btns' },
+        h('button', { class: 'act primary', onClick: pick('fix') }, '🔧 Arreglar el mazo'),
+        h('button', { class: 'act', onClick: pick('play') }, 'Jugar igualmente'),
+        h('button', { class: 'act', onClick: pick(null) }, 'Cancelar'))),
+    { onClose: () => resolve(answer) });
+  });
+}
+
 async function startBotGame(mode, nBots, color, level = 'normal', deckId = null) {
   let virtual = null;
   if (mode === 'commander') { try { await loadCardDb(); } catch { /* sin base: mazos de práctica */ } }
@@ -582,7 +600,11 @@ async function startBotGame(mode, nBots, color, level = 'normal', deckId = null)
     // Commander: avisa si el mazo no cumple las reglas de construcción (903.5); se puede jugar igual
     if (mode === 'commander') {
       const issues = commanderDeckIssues(virtual.cards, virtual.commander, virtual.partner || null);
-      if (issues.length && !confirm('Tu mazo no cumple las reglas de Commander:\n\n• ' + issues.join('\n• ') + '\n\n¿Jugar igualmente (partida informal)?')) return;
+      if (issues.length) {
+        const pick = await commanderWarning(issues);
+        if (pick === 'fix') { openLibrary({ app, subScreen: libShell, onBack: menu, deckId, fix: true }); return; }
+        if (pick !== 'play') return;
+      }
     }
   }
   const colors = color === 'random' ? shuffled(COLORS) : Array(nBots).fill(color);

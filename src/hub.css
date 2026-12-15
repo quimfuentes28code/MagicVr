@@ -439,3 +439,6 @@ html.fx-low .hub-bgimg { animation: none; }
 .hub-node.done .hub-node-medal, .hub-stage.done .hub-stage-medal { box-shadow: 0 0 0 2px #1d5b28, 0 0 0 4px #4fb35f, 0 4px 10px rgba(0, 0, 0, .6); }
 .hub-node.boss .hub-node-medal, .hub-stage.boss .hub-stage-medal { box-shadow: 0 0 0 2px #5c140c, 0 0 0 4px #e0703a, 0 4px 10px rgba(0, 0, 0, .6); }
 .hub-node.locked .hub-face, .hub-stage.locked .hub-face { filter: grayscale(.9) brightness(.7); }
+.hub-prof { overflow: hidden; padding: 0; }
+.hub-prof-img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; border-radius: 50%; display: block; }
+.hub-prof-pic { width: 100%; height: 100%; display: grid; place-items: center; }

@@ -2029,3 +2029,16 @@ html.fx-low .lib-card.is-foil::after { display: none; }
 .rs-item.rm-item { grid-template-columns: 34px 1fr auto; }
 .rs-item.rm-item img, .rs-item.rm-item .rs-noimg { grid-row: span 2; }
 .rs-item.rm-item .act { grid-column: 3; grid-row: 1 / span 2; }
+/* reglas de construcción de Commander en la ficha del mazo */
+.cmd-rules { margin: 8px 0; padding: 8px 12px; border-radius: 10px; font-size: .92em; }
+.cmd-rules.ok { background: rgba(60, 140, 70, .15); border: 1px solid rgba(60, 140, 70, .45); }
+.cmd-rules.bad { background: rgba(170, 50, 40, .12); border: 1px solid rgba(170, 50, 40, .45); }
+.cmd-rules ul { margin: 4px 0 0; padding-left: 18px; }
+/* un equipo/aura gira CON su criatura (va junto a ella), pero él no está girado */
+.perm-group.host-tapped { rotate: 90deg; margin: 0 calc(var(--card-w) * 0.3); }
+.perm-group.host-tapped > .perm.tapped { transform: none; margin: 0; }
+.perm-group.host-tapped > .perm.tapped.attacking { transform: none; }
+.perm-group.host-attacking { translate: 0 -12%; }
+.side-row.opp .perm-group.host-attacking { translate: 0 12%; }
+.perm-group.host-tapped > .perm.tapped .badges { transform: none; }
+.perm-group.host-tapped > .perm .badges { rotate: -90deg; }

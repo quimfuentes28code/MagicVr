@@ -9,6 +9,8 @@ import { startTutorial } from './ui/tutorial.js';
 import { RULES, KEYWORDS } from './ui/learn.js';
 import { Session } from './session.js';
 import { createGame } from './engine/game.js';
+import { buildBotCommanderDeck } from './botcommander.js';
+import { commanderDeckIssues } from './commanderrules.js';
 import { BOT_DECKS, buildBotDeck, localCard, CARD_DATA } from './engine/cards.js';
 import { displayName } from './engine/game.js';
 import { cardFace, cardInfo } from './ui/cardview.js';
@@ -46,6 +48,9 @@ const setName = (n) => { try { localStorage.setItem(NAME_KEY, n); } catch { /* *
 const myName = () => currentUser()?.username || getName() || 'Planeswalker';
 
 function botPlayer(i, color, mode, level = 'normal') {
+  // Commander: mazo de verdad (100 cartas, una copia de cada, identidad de color del comandante)
+  const cmd = mode === 'commander' ? buildBotCommanderDeck(color) : null;
+  if (cmd) return { id: 'bot' + i, name: BOT_NAMES[color], isBot: true, level, deckLabel: BOT_DECKS[color].label, deck: cmd.deck, commander: cmd.commander };
   return {
     id: 'bot' + i,
     name: BOT_NAMES[color],
@@ -542,7 +547,7 @@ function botSetup(mode, preDeck = null) {
     clear(app).append(subScreen(mode === 'commander' ? 'Commander contra golems' : 'Duelo contra un golem', () => modeMenu(mode),
       h('div', { class: 'panel setup-panel' },
         mode === 'commander' ? [h('div', { class: 'field-label' }, 'Rivales'),
-          h('div', { class: 'seg' }, [1, 2, 3].map((n) => h('button', { class: 'sigil-opt' + (bots === n ? ' on' : ''), onClick: () => { bots = n; render(); } }, `${n} golem${n > 1 ? 's' : ''}`)))] : null,
+          h('div', { class: 'seg' }, [1, 2, 3].map((n) => h('button', { class: 'sigil-opt' + (bots === n ? ' on' : ''), onClick: () => { bots = n; render(); } }, n === 1 ? '1 contra 1' : `${n} golems`)))] : null,
         h('div', { class: 'field-label' }, 'Mazo del rival'),
         h('div', { class: 'seg' },
           h('button', { class: 'sigil-opt' + (color === 'random' ? ' on' : ''), onClick: () => { color = 'random'; render(); } }, '✦ Al azar'),
@@ -568,11 +573,17 @@ function botSetup(mode, preDeck = null) {
 
 async function startBotGame(mode, nBots, color, level = 'normal', deckId = null) {
   let virtual = null;
+  if (mode === 'commander') { try { await loadCardDb(); } catch { /* sin base: mazos de práctica */ } }
   if (deckId) {
     try { await loadCardDb(); } catch { toast('No se ha podido abrir la base de cartas: hace falta para jugar sin cámara.', 'warn'); return; }
     virtual = virtualDeckOf(deckId);
     if (!virtual || virtual.cards.length < 8) { toast('Ese mazo no tiene cartas suficientes.', 'warn'); return; }
     if (virtual.missing) toast(`${virtual.missing} carta${virtual.missing === 1 ? '' : 's'} del mazo no se han encontrado y se quedan fuera.`, 'info');
+    // Commander: avisa si el mazo no cumple las reglas de construcción (903.5); se puede jugar igual
+    if (mode === 'commander') {
+      const issues = commanderDeckIssues(virtual.cards, virtual.commander);
+      if (issues.length && !confirm('Tu mazo no cumple las reglas de Commander:\n\n• ' + issues.join('\n• ') + '\n\n¿Jugar igualmente (partida informal)?')) return;
+    }
   }
   const colors = color === 'random' ? shuffled(COLORS) : Array(nBots).fill(color);
   const players = [{ id: 'me', name: myName(), virtual: !!virtual, ...(virtual && virtual.commander && mode === 'commander' ? { commander: virtual.commander } : {}) }];
@@ -646,6 +657,7 @@ async function hostLobby(mode) {
       net ? h('button', { class: 'gem small bronze', onClick: () => share(net.code) }, 'Compartir código') : null,
       vbtn,
       pref('turnTimer') ? h('p', { class: 'muted small' }, `⏳ Reloj de turno: ${pref('turnTimer') / 60} min por turno (cámbialo en Ajustes → Partida).`) : null,
+      mode === 'commander' ? h('p', { class: 'muted small' }, '👥 Commander se puede jugar de 2 a 4: con tu amigo dentro ya podéis empezar un 1 contra 1. Reglas oficiales: 40 vidas, 21 de daño de comandante e impuesto de +2.') : null,
       h('div', { class: 'field-label' }, `Planeswalkers (${seats.length}/${max})`),
       h('ul', { class: 'seats' }, seats.map((p, i) => h('li', {},
         icon(p.kind === 'bot' ? 'golem' : 'person'), p.name + (p.kind === 'host' ? ' (tú)' : ''),
@@ -661,7 +673,8 @@ async function hostLobby(mode) {
     );
   };
 
-  const start = () => {
+  const start = async () => {
+    if (mode === 'commander' && seats.some((p) => p.kind === 'bot')) { try { await loadCardDb(); } catch { /* */ } }
     started = true;
     const players = seats.map((p, i) => (p.kind === 'bot' ? botPlayer(i, p.color, mode) : { id: p.id, name: p.name }));
     const state = createGame({ mode, players });

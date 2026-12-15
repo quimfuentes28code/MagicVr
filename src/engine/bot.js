@@ -3,6 +3,7 @@
 // retardo para que se vea lo que pasa en la mesa.
 
 import { targetsFor, effectFx } from './effects.js';
+import { staticsOf } from './abilities.js';
 import {
   activePlayer, canAttack, canBlock, canTarget, combatReadyPending, defenderOf, findPerm, has, opponents,
   pendingDefenders, planPayment, player, power, stackTop, toughness, permMatches, landLimit,
@@ -60,8 +61,10 @@ export function nextBotAction(s) {
       }
       // Hechizos útiles (eliminar, quemar, robar...) y criaturas, de mayor a menor coste.
       const options = [];
+      // cartas que el motor acaba de rechazar (jugada ilegal): no se reintentan este turno
+      const refused = new Set(s.events.slice(-40).filter((e) => e.kind === 'illegal' && e.to === me.id && e.action && e.action.handUid != null).map((e) => e.action.handUid));
       for (const c0 of me.hand) {
-        if (c0.isLand || !planPayment(me, c0.manaCost)) continue;
+        if (c0.isLand || !planPayment(me, c0.manaCost) || refused.has(c0.uid)) continue;
         // modos: los primeros que tengan objetivos buenos
         let c = c0;
         let modes = null;
@@ -74,7 +77,16 @@ export function nextBotAction(s) {
         const wanted = targetsFor(c);
         const targets = chooseTargets(s, me, wanted);
         if (!c.isPermanent && (!usefulSpell(c) || targets.includes(null))) continue;
-        options.push({ c, modes, targets: targets.filter(Boolean), score: c.cmc + (c.isPermanent ? 0 : 3) });
+        // coste adicional de sacrificar: el permanente que menos vale (nunca el comandante); si no hay, no se lanza
+        const addSac = staticsOf(c).find((x) => x.kind === 'addSac');
+        let sacUid;
+        if (addSac) {
+          const fodder = me.battlefield.filter((p) => !p.isCommander && permMatches(s, addSac.filter, p, me.id, me.id) && !targets.some((t) => t && t.uid === p.uid))
+            .sort((a, b) => (a.card.isToken ? -1 : 0) - (b.card.isToken ? -1 : 0) || a.card.cmc - b.card.cmc);
+          if (!fodder.length) continue;
+          sacUid = fodder[0].uid;
+        }
+        options.push({ c, modes, sacUid, targets: targets.filter(Boolean), score: c.cmc + (c.isPermanent ? 0 : 3) });
       }
       for (const c of fromExile) {
         if (c.isLand || !planPayment(me, c.manaCost)) continue;
@@ -103,7 +115,7 @@ export function nextBotAction(s) {
           for (let v = 1; v <= 12; v++) if (planPayment(me, c.manaCost, v)) lo = v;
           x = lo;
         }
-        return { t: 'play', by: me.id, handUid: c.uid, targets: options[0].targets, ...(options[0].modes ? { modes: options[0].modes } : {}), ...(x != null ? { x } : {}) };
+        return { t: 'play', by: me.id, handUid: c.uid, targets: options[0].targets, ...(options[0].modes ? { modes: options[0].modes } : {}), ...(x != null ? { x } : {}), ...(options[0].sacUid != null ? { sacUid: options[0].sacUid } : {}) };
       }
       return { t: 'next', by: me.id };
     }

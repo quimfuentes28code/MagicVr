@@ -312,7 +312,11 @@ test('commander: 40 vidas, impuesto de comandante y 21 de daño de comandante', 
   assert.equal(s.players[0].commanderTax, 2);
   const uid = s.players[0].battlefield.find((p) => p.isCommander).uid;
   s = act(s, { t: 'move', by: 'b', uid, to: 'graveyard' });
+  // 903.9a: su dueño elige si vuelve a la zona de mando
+  assert.equal(s.players[0].pendingChoices[0].type, 'commanderZone');
+  s = act(s, { t: 'choice', by: 'a', type: 'commanderZone', uid, yes: true });
   assert.ok(s.players[0].commanderInZone, 'vuelve a la zona de mando');
+  assert.equal(s.players[0].graveyard.length, 0);
   s = act(s, { t: 'castCommander', by: 'a', force: true });
   assert.equal(s.players[0].commanderTax, 4, 'cada lanzamiento cuesta 2 más');
   const c2 = s.players[0].battlefield.find((p) => p.isCommander).uid;
@@ -949,4 +953,33 @@ test('habilidad con «Sacrifica una criatura:» como coste (estilo Atog)', () =>
   s = apply(s, { t: 'activate', by: 'a', uid: a, idx: 0, targets: [], sacUid: art });
   assert.ok(!s.players[0].battlefield.some((p) => p.uid === art));
   assert.equal(s.players[0].battlefield.find((p) => p.uid === a).pump.p, 2);
+});
+
+test('commander: puedes dejar el comandante en el cementerio y, si vuelve, sigue siendo comandante', () => {
+  let s = createGame({ mode: 'commander', seed: 4, first: 0, players: [{ id: 'a', name: 'Ana' }, { id: 'b', name: 'Bea' }] });
+  const cmd = creature('Capitana', 3, 3, [], { isLegendary: true, typeLine: 'Legendary Creature — Human' });
+  s = apply(s, { t: 'setCommander', by: 'a', card: cmd });
+  s = act(s, { t: 'castCommander', by: 'a', force: true });
+  const uid = s.players[0].battlefield.find((p) => p.isCommander).uid;
+  s = act(s, { t: 'move', by: 'b', uid, to: 'graveyard' });
+  s = act(s, { t: 'choice', by: 'a', type: 'commanderZone', uid, yes: false });
+  assert.ok(!s.players[0].commanderInZone);
+  const card = s.players[0].graveyard.find((c) => c.isCommanderCard);
+  assert.ok(card, 'se queda en el cementerio');
+  s = act(s, { t: 'play', by: 'a', card, force: true });
+  assert.ok(s.players[0].battlefield.some((p) => p.isCommander), 'reanimado sigue siendo comandante (cuenta el daño de comandante)');
+});
+
+test('equipar no gira el equipo; la criatura equipada ataca y el equipo sigue enderezado', () => {
+  let s = duel();
+  let bear, sword;
+  [s, bear] = put(s, 'a', creature('Oso', 2, 2));
+  [s, sword] = put(s, 'a', normalize({ name: 'Espada', manaCost: '{1}', typeLine: 'Artifact — Equipment', oracle: 'Equipped creature gets +2/+0.\nEquip {0}', colors: [] }));
+  s = act(s, { t: 'equip', by: 'a', uid: sword, target: bear });
+  assert.equal(perm(s, sword).attachedTo, bear);
+  assert.ok(!perm(s, sword).tapped, 'equipar no gira el equipo');
+  s = combat(s, [bear]);
+  assert.ok(perm(s, bear).tapped, 'la criatura que ataca se gira');
+  assert.ok(!perm(s, sword).tapped, 'el equipo no se gira');
+  assert.equal(life(s, 'b'), 16, 'ataca con +2/+0');
 });

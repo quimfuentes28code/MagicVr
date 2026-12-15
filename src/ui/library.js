@@ -23,6 +23,7 @@ import { SORTS, TYPES, COLORS, CMCS, PRICES, emptyFilter, activeCount, applyFilt
 import { typeEs } from '../translate.js';
 import { progressOf, normProgress } from '../progress.js';
 import { snapshot, removals, appendLog, restore } from '../removedlog.js';
+import { commanderDeckIssues } from '../commanderrules.js';
 import { startRescan, claim, unclaim, missingOf as rescanMissing, summary as rescanSummary, removeMissing } from '../rescan.js';
 
 const KEY = 'mtgvr-library';
@@ -297,6 +298,7 @@ function deckScreen(id) {
       missing.length ? h('button', { class: 'gem small bronze', onClick: () => missingSheet(deck) }, `🛒 Te faltan ${missing.reduce((a, x) => a + x.miss, 0)}`) : null,
       h('button', { class: 'gem small bronze', onClick: () => deckOptions(deck) }, icon('gear'), 'Opciones'),
       n ? sizeControl() : null),
+    deck.format === 'commander' ? commanderCheck(deck) : null,
     cmd ? [h('h3', { class: 'lib-group' }, 'Comandante'), h('div', { class: 'deck-grid' }, cardTile(cmd, () => entrySheet(deck, deck.commander, deckOrder), h('span', { class: 'lib-crown' }, icon('crown'))))] : null,
     order.filter((g) => groups.has(g)).map((g) => [
       h('h3', { class: 'lib-group' }, `${g} (${groups.get(g).reduce((a, [, e]) => a + e.n, 0)})`),
@@ -1003,6 +1005,16 @@ function scanScreen({ deckId = null, collection = false, portrait = null, rescan
 
 
 // ------------------------------------------------------------ jugar sin cámara
+/** Aviso de las reglas de construcción de Commander (100 cartas, una copia, identidad de color). */
+function commanderCheck(deck) {
+  const v = virtualDeckOf(deck.id);
+  if (!v || v.missing) return null;
+  const issues = commanderDeckIssues(v.cards, v.commander);
+  return issues.length
+    ? h('div', { class: 'cmd-rules bad' }, h('b', {}, '⚠ No cumple las reglas de Commander'), h('ul', {}, issues.map((x) => h('li', {}, x))))
+    : h('div', { class: 'cmd-rules ok' }, '✔ Mazo legal en Commander: 100 cartas, una copia de cada y todo dentro de la identidad de color.');
+}
+
 /** Un mazo guardado listo para jugarlo en virtual: una carta por copia y el comandante aparte. */
 export function virtualDeckOf(id) {
   const deck = (lib.decks || []).find((d) => d.id === id);

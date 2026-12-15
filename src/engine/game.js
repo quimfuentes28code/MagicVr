@@ -477,7 +477,8 @@ function makePerm(s, card, ownerId) {
     counters: 0,
     loyalty: card.loyalty != null ? parseInt(card.loyalty, 10) || 0 : null,
     pump: { p: 0, t: 0 },
-    isCommander: false,
+    // un comandante que vuelve al campo desde el cementerio o el exilio sigue siendo comandante
+    isCommander: !!card.isCommanderCard,
     attachedTo: null,
   };
 }
@@ -1105,6 +1106,16 @@ const HANDLERS = {
       const plan = a.yes ? planPayment(pl, ch.cost) : null;
       if (plan) { tapForPayment(pl, plan); pushEvent(s, 'info', `${pl.name} paga ${ch.cost} por ${ch.name}.`); }
       else leaveBattlefield(s, pl, f.perm, 'graveyard', a.yes ? 'se sacrifica (no te llega el maná)' : 'se sacrifica');
+    }
+    if (ch.type === 'commanderZone') {
+      const zone = ch.from === 'exile' ? pl.exile : pl.graveyard;
+      const k = zone.findIndex((c) => c.isCommanderCard);
+      if (a.yes && k >= 0) {
+        zone.splice(k, 1);
+        pl.commanderInZone = true;
+        pushEvent(s, 'info', `${ch.name} vuelve a la zona de mando (la próxima vez cuesta ${pl.commanderTax} más).`);
+      } else if (k >= 0) pushEvent(s, 'info', `${ch.name} se queda ${ch.from === 'exile' ? 'en el exilio' : 'en el cementerio'}. Si vuelve al campo, sigue siendo tu comandante.`);
+      return s;
     }
     if (ch.type === 'shock') {
       const f = findPerm(s, ch.uid);
@@ -1938,6 +1949,17 @@ function leaveBattlefieldInner(s, owner, perm, to, verb) {
   delete s.combat.blocks[perm.uid];
   for (const k of Object.keys(s.combat.blocks)) s.combat.blocks[k] = s.combat.blocks[k].filter((u) => u !== perm.uid);
   const name = displayName(perm.card);
+  // 903.9a: si el comandante va al cementerio o al exilio, su dueño PUEDE devolverlo a la zona
+  // de mando (los «al morir» se disparan igual). Los golems siempre lo devuelven; a una persona
+  // se le pregunta. 903.9b: a la mano o a la biblioteca, se pone en la zona de mando en su lugar.
+  if (perm.isCommander && !owner.isBot && (to === 'graveyard' || to === 'exile')) {
+    const card = { ...perm.card, isCommanderCard: true };
+    (to === 'graveyard' ? owner.graveyard : owner.exile).push(card);
+    pushEvent(s, 'death', `${name} ${verb ? verb + ' y va' : 'va'} ${to === 'graveyard' ? 'al cementerio' : 'al exilio'}. ¿Lo devuelves a la zona de mando?`, { uid: perm.uid, to });
+    owner.pendingChoices = [...(owner.pendingChoices || []), { type: 'commanderZone', uid: perm.uid, from: to, name }];
+    if (to === 'graveyard') fireDies(s, owner, perm);
+    return;
+  }
   if (perm.isCommander && (to === 'graveyard' || to === 'exile' || to === 'hand' || to === 'library')) {
     owner.commanderInZone = true;
     pushEvent(s, 'death', `${name} ${verb || 'deja el campo'} y vuelve a la zona de mando.`, { uid: perm.uid });

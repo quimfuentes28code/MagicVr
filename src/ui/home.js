@@ -4,6 +4,8 @@
 import { h, clear, sheet, toast } from './dom.js';
 import { icon } from './icons.js';
 import { CAMPAIGN, CAMPAIGN_LEN, unlocked, nextStage } from '../progress.js';
+import { currentUser, onAccountChange } from '../account.js';
+import { artUrl } from '../profile.js';
 import { loadNews, cachedNews, artOf, SOCIAL, unseenCount, markSeen } from '../news.js';
 
 const BG = { home: './bg/home.webp', path: './bg/path.webp', library: './bg/library.webp' };
@@ -49,8 +51,26 @@ export function navBar({ progress, active, go, settings, newsBadge = 0 }) {
     })),
     h('div', { class: 'hub-right' },
       h('div', { class: 'hub-gold', title: 'Oro: lo ganas en cada victoria. Pronto podrás gastarlo en la tienda.' }, coin(), h('b', {}, progress.gold.toLocaleString('es-ES'))),
-      h('button', { class: 'hub-gear hub-prof' + (active === 'profile' ? ' on' : ''), title: 'Perfil', 'aria-label': 'Perfil', onClick: () => go('profile') }, icon('person')),
+      h('button', { class: 'hub-gear hub-prof' + (active === 'profile' ? ' on' : ''), title: 'Perfil', 'aria-label': 'Perfil', onClick: () => go('profile') }, profilePic()),
       h('button', { class: 'hub-gear', title: 'Ajustes', 'aria-label': 'Ajustes', onClick: settings }, icon('gear'))));
+}
+
+/** Tu foto de perfil en la barra; la silueta sólo si no tienes foto puesta. */
+function picOf() {
+  const src = artUrl(currentUser()?.avatar);
+  if (!src) return icon('person');
+  return h('img', { class: 'hub-prof-img', src, alt: '', onError: (ev) => ev.target.replaceWith(icon('person')) });
+}
+function profilePic() {
+  const box = h('span', { class: 'hub-prof-pic' }, picOf());
+  let shown = currentUser()?.avatar || null;
+  // la sesión carga después y la foto se puede cambiar: se actualiza sola
+  const off = onAccountChange(() => {
+    if (!box.isConnected) { off(); return; }
+    const now = currentUser()?.avatar || null;
+    if (now !== shown) { shown = now; box.replaceChildren(picOf()); }
+  });
+  return box;
 }
 
 /** Pantalla con fondo pintado y la barra. */

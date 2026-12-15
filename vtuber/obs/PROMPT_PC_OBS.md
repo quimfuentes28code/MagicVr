@@ -38,4 +38,13 @@ Vamos a dejar listo OBS para grabar con mi VTuber. En mi repositorio `quimfuente
    - si la boca va retrasada respecto a la voz. Si es así, pon un desfase de sincronización en el micrófono (Propiedades avanzadas de audio) entre 100 y 200 ms hasta que cuadre;
    - el uso de CPU y GPU durante la grabación, y que no haya fotogramas perdidos (Ver → Estadísticas).
 
+8. **Escena vertical para Shorts y TikTok** (1080×1920). Va en una colección y un perfil aparte, porque OBS solo tiene un tamaño de lienzo por perfil:
+   - Copia también a `06_obs` las imágenes `fondo_vertical.png`, `marco_juego_vertical.png` y `guia_zonas_seguras_vertical.png`.
+   - Con OBS cerrado, copia `vtuber/obs/Herrero_VTuber_Vertical.json` a `%APPDATA%\obs-studio\basic\scenes\` y sustituye `__CARPETA_OBS__` igual que en el paso 3.
+   - Guíame para crear en OBS un perfil nuevo llamado «Vertical» (Perfil → Nuevo) con lienzo y salida de **1080×1920** a 60 FPS y la misma configuración de grabación que en el paso 6.
+   - Para grabar en vertical: Perfil → Vertical y Colección de escenas → Herrero VTuber Vertical. Para volver al horizontal, el perfil y la colección de antes.
+   - En la escena «Short vertical» el juego va arriba y se recorta por los lados para llenar el hueco. Ayúdame a ajustar el recorte (Alt + arrastrar, o clic derecho → Transformar) para que se vea la parte importante del juego. El herrero va debajo, de cintura para arriba.
+   - La fuente «Guia zonas seguras» está oculta: si la activas con el ojo, marca en rojo las zonas que tapan los textos y botones de TikTok y Shorts. Tiene que estar oculta al grabar.
+   - Opcional: si quiero grabar horizontal y vertical a la vez, explícame el plugin gratuito «Aitum Vertical» y pregúntame antes de instalarlo.
+
 Al final hazme un resumen de qué ha quedado configurado y de qué falta.

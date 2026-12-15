@@ -955,6 +955,21 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       return;
     }
     const ch = (p.pendingChoices || [])[0];
+    if (ch && ch.type === 'commanderZone') {
+      ui.pendingOpen = true;
+      let close;
+      const where = ch.from === 'exile' ? 'al exilio' : 'al cementerio';
+      const ans = (yes) => { close(); session.dispatch({ t: 'choice', type: 'commanderZone', uid: ch.uid, yes }); };
+      close = sheet(h('div', {},
+        h('h3', {}, `${ch.name} va ${where}`),
+        h('p', {}, `Es tu comandante: puedes devolverlo a la zona de mando (regla 903.9a) y volver a lanzarlo pagando ${p.commanderTax} de impuesto más. O dejarlo ${where} (por ejemplo, para reanimarlo).`),
+        h('div', { class: 'actions' },
+          h('button', { class: 'act primary', onClick: () => ans(true) }, 'A la zona de mando'),
+          h('button', { class: 'act', onClick: () => ans(false) }, `Dejarlo ${where}`),
+        ),
+      ), { onClose: () => { ui.pendingOpen = false; } });
+      return;
+    }
     if (ch && ch.type === 'mayPay') {
       ui.pendingOpen = true;
       let close;
@@ -1326,6 +1341,9 @@ export function mountTable(root, session, { onExit, calibrate = false, onCalibra
       });
       reconcile(g, [...wanted, host]);
       g.style.setProperty('--k', atts.length);
+      // al girar la criatura se gira todo el grupo (el equipo va con ella), pero el equipo no queda girado
+      g.classList.toggle('host-tapped', !!x.tapped);
+      g.classList.toggle('host-attacking', host.classList.contains('attacking'));
       return g;
     };
     const cEls = creatures.map((x) => withAttachments(x, 'C'));

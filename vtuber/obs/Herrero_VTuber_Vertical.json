@@ -10,7 +10,7 @@
   "sources": [
     {
       "name": "Short vertical",
-      "uuid": "7dae71c9-88ca-438f-9804-d2d27351e4fb",
+      "uuid": "b60e1dec-488c-424d-8087-db56ba80c83c",
       "id": "scene",
       "versioned_id": "scene",
       "settings": {
@@ -19,7 +19,7 @@
         "items": [
           {
             "name": "Fondo vertical",
-            "source_uuid": "1f548bfd-6cd4-4d2f-875f-64dfd866a316",
+            "source_uuid": "3f44d686-e487-4a51-8845-8bcdfbd950ff",
             "visible": true,
             "locked": false,
             "rot": 0.0,
@@ -59,7 +59,7 @@
           },
           {
             "name": "Pantalla completa (juego)",
-            "source_uuid": "3c2918c1-fb8d-44dc-bcc4-7a5508d642c8",
+            "source_uuid": "0db5422d-6b27-440d-8c04-27a72cf851a0",
             "visible": true,
             "locked": false,
             "rot": 0.0,
@@ -99,7 +99,7 @@
           },
           {
             "name": "Marco juego vertical",
-            "source_uuid": "21fb77a0-1c64-45c5-a993-3d2b026733db",
+            "source_uuid": "014cb015-2390-4a56-9079-b2f024405ab3",
             "visible": true,
             "locked": false,
             "rot": 0.0,
@@ -139,13 +139,13 @@
           },
           {
             "name": "Herrero (Warudo)",
-            "source_uuid": "14d5e8fa-96d0-4c66-9a99-8d836f2e9f94",
+            "source_uuid": "b7c27ebf-ec24-4bc8-8e2d-1d29cd04eb01",
             "visible": true,
             "locked": false,
             "rot": 0.0,
             "pos": {
               "x": 0.0,
-              "y": 990.0
+              "y": 930.0
             },
             "scale": {
               "x": 1.0,
@@ -156,7 +156,7 @@
             "bounds_align": 0,
             "bounds": {
               "x": 1080.0,
-              "y": 700.0
+              "y": 990.0
             },
             "bounds_crop": true,
             "crop_to_bounds": true,
@@ -179,7 +179,7 @@
           },
           {
             "name": "Guia zonas seguras (no se graba si esta oculta)",
-            "source_uuid": "152ef013-993f-4c98-8281-64a5ded0078d",
+            "source_uuid": "ac9d77fd-edca-43b3-a008-163d8b050873",
             "visible": false,
             "locked": false,
             "rot": 0.0,
@@ -239,7 +239,7 @@
     },
     {
       "name": "Fondo vertical",
-      "uuid": "1f548bfd-6cd4-4d2f-875f-64dfd866a316",
+      "uuid": "3f44d686-e487-4a51-8845-8bcdfbd950ff",
       "id": "image_source",
       "versioned_id": "image_source",
       "settings": {
@@ -265,7 +265,7 @@
     },
     {
       "name": "Pantalla completa (juego)",
-      "uuid": "3c2918c1-fb8d-44dc-bcc4-7a5508d642c8",
+      "uuid": "0db5422d-6b27-440d-8c04-27a72cf851a0",
       "id": "monitor_capture",
       "versioned_id": "monitor_capture",
       "settings": {
@@ -292,7 +292,7 @@
     },
     {
       "name": "Marco juego vertical",
-      "uuid": "21fb77a0-1c64-45c5-a993-3d2b026733db",
+      "uuid": "014cb015-2390-4a56-9079-b2f024405ab3",
       "id": "image_source",
       "versioned_id": "image_source",
       "settings": {
@@ -318,7 +318,7 @@
     },
     {
       "name": "Herrero (Warudo)",
-      "uuid": "14d5e8fa-96d0-4c66-9a99-8d836f2e9f94",
+      "uuid": "b7c27ebf-ec24-4bc8-8e2d-1d29cd04eb01",
       "id": "window_capture",
       "versioned_id": "window_capture",
       "settings": {
@@ -348,7 +348,7 @@
       "filters": [
         {
           "name": "Croma verde",
-          "uuid": "9ca5b607-4dbb-4694-b627-5b390cd82192",
+          "uuid": "41c7faf3-ae25-42c3-9d98-ae4ab77c313d",
           "id": "chroma_key_filter_v2",
           "versioned_id": "chroma_key_filter_v2",
           "settings": {
@@ -374,7 +374,7 @@
     },
     {
       "name": "Guia zonas seguras (no se graba si esta oculta)",
-      "uuid": "152ef013-993f-4c98-8281-64a5ded0078d",
+      "uuid": "ac9d77fd-edca-43b3-a008-163d8b050873",
       "id": "image_source",
       "versioned_id": "image_source",
       "settings": {
